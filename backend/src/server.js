@@ -118,11 +118,28 @@ app.use(express.static(PUBLIC_DIR, { extensions: ['html'] }));
 // CI rebuilds and force-pushes on deploy). Served read-only at /uploads so the
 // URL stored in items.image_url ("/uploads/items/<id>.jpg") resolves. Long cache
 // since filenames are stable and the app appends a ?v= cache-buster on change.
+//
+// Read + sent by hand, not express.static: static is built on the same `send`
+// that 404s on files that exist under iisnode (see routes/public_order.js), so
+// uploaded photos were on disk but never reached the app. Only the three upload
+// folders and "<id>.jpg" names are accepted, so no path can escape UPLOADS_DIR.
 const UPLOADS_DIR = path.join(__dirname, '..', 'uploads');
-app.use('/uploads', express.static(UPLOADS_DIR, {
-  maxAge: '7d',
-  fallthrough: true,
-}));
+const UPLOAD_NAME = /^[0-9A-Fa-f-]{36}\.jpg$/;
+app.get('/uploads/:dir/:file', (req, res, next) => {
+  const { dir, file } = req.params;
+  if (!['items', 'logo', 'store'].includes(dir) || !UPLOAD_NAME.test(file)) return next();
+  const abs = path.join(UPLOADS_DIR, dir, file);
+  require('fs').readFile(abs, (err, buf) => {
+    if (err) {
+      if (err.code !== 'ENOENT') logger.error({ err, path: abs }, 'upload read failed');
+      else logger.warn({ path: abs }, 'upload not found');
+      return next();
+    }
+    res.set('Content-Type', 'image/jpeg');
+    res.set('Cache-Control', 'public, max-age=604800');
+    return res.send(buf);
+  });
+});
 
 // The item list shared by the customer pages (/order table QR, /store). Under
 // /order so the canonical-host redirect leaves it alone, and registered before
