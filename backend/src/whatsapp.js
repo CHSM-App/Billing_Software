@@ -1,14 +1,15 @@
 /*
- * SMSala WhatsApp Messaging Service
- * Docs: https://api2.smsala.com
+ * WhatsApp Messaging Service
  *
- * Sends OTP messages via WhatsApp for business registration verification
- * and forgot-PIN flow.
+ * Bill links, OTPs and the admin alerts (onboarding, demo) go through Meta's
+ * WhatsApp Cloud API with the templates approved on Vittam's WABA (WA_* in
+ * .env). Customer campaigns still go through SMSala (https://api2.smsala.com)
+ * until a Meta template exists for them.
  *
  * Set WHATSAPP_ENABLED=true in .env to activate.
  * Failures are logged but never throw — they must not break the main request flow.
  *
- * All sends (sent / failed / skipped) are recorded in whatsapp_otp_log.
+ * OTP sends (sent / failed / skipped) are recorded in whatsapp_otp_log.
  */
 
 const https  = require('https')
@@ -16,16 +17,20 @@ const crypto = require('crypto')
 const { pool, poolConnect, sql } = require('./db')
 const logger = require('./logger')
 
+// SMSala token — campaigns only now.
 const API_TOKEN           = process.env.WHATSAPP_API_TOKEN        || ''
 const ENABLED             = process.env.WHATSAPP_ENABLED === 'true'
-const OTP_TEMPLATE        = process.env.WHATSAPP_TPL_OTP           || ''
-const BILL_TEMPLATE       = process.env.WHATSAPP_TPL_BILL          || ''
-const ONBOARDING_TEMPLATE = process.env.WHATSAPP_TPL_ONBOARDING    || ''
-// Demo-request alert. Defaults to the approved template id rather than '' like
-// the others: this one is platform-level (one SMSala account, not per-shop), so
-// a missing env var would silently drop landing-page enquiries.
-const DEMO_TEMPLATE       = process.env.WHATSAPP_TPL_DEMO           || '677'
 const ADMIN_PHONE         = process.env.WHATSAPP_ADMIN_PHONE        || ''
+
+// Meta templates, as approved in WhatsApp Manager (names and params are fixed
+// there). All named-param except the OTP one, which is an AUTHENTICATION
+// template shared with QLess: "OTP Code: {{1}}. This is your OTP code for {{2}}."
+const TEMPLATES = {
+  bill:       { name: 'vittam_bill_link',  lang: 'en' },
+  onboarding: { name: 'vittam_onboarding', lang: 'en' },
+  demo:       { name: 'vittam_demo',       lang: 'en' },
+  otp:        { name: 'qless_otp',         lang: 'en_US' },
+}
 
 // OTP config
 const OTP_EXPIRY_MINUTES = 10
@@ -78,8 +83,55 @@ function httpPost(path, payload, contentType) {
   })
 }
 
-function postJson(path, body) {
-  return httpPost(path, JSON.stringify(body), 'application/json')
+// ─────────────────────────────────────────────────────────────────────────────
+// metaSend — one template message through the WhatsApp Cloud API.
+// Returns { sent:true, campaignId:<wamid> } or { sent:false, error }; never
+// throws. Same 10s cap as httpPost. Config is read per call so tests (and a
+// .env edit + restart) need nothing special.
+// ─────────────────────────────────────────────────────────────────────────────
+
+async function metaSend(to, template, components) {
+  const version = process.env.WA_API_VERSION || 'v25.0'
+  const phoneId = process.env.WA_PHONE_NUMBER_ID || ''
+  const token   = process.env.WA_TOKEN || ''
+  if (!phoneId || !token) return { sent: false, error: 'WhatsApp (Meta) not configured' }
+  try {
+    const res = await fetch(`https://graph.facebook.com/${version}/${phoneId}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to,
+        type: 'template',
+        template: { name: template.name, language: { code: template.lang }, components },
+      }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
+    const json = await res.json().catch(() => ({}))
+    const id = json.messages && json.messages[0] && json.messages[0].id
+    if (res.ok && id) return { sent: true, campaignId: id }
+    return { sent: false, error: (json.error && json.error.message) || `Meta API HTTP ${res.status}` }
+  } catch (err) {
+    return { sent: false, error: err.message }
+  }
+}
+
+// Meta rejects a template variable that is empty or holds newlines/tabs or
+// more than four spaces in a row.
+function waText(v) {
+  return String(v ?? '')
+    .replace(/\s*[\r\n\t]+\s*/g, ' · ')
+    .replace(/ {4,}/g, '   ')
+    .trim() || '-'
+}
+
+/** { param_name: value } → the body component of a named-param template. */
+function namedBody(params) {
+  return [{
+    type: 'body',
+    parameters: Object.entries(params).map(([parameter_name, v]) =>
+      ({ type: 'text', parameter_name, text: waText(v) })),
+  }]
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -182,39 +234,29 @@ async function sendOtp(phone, purpose) {
     return { sent: false, dev_otp: process.env.NODE_ENV === 'development' ? otpCode : undefined }
   }
 
-  if (!API_TOKEN || API_TOKEN.startsWith('REPLACE')) {
-    throw new Error('WhatsApp API token not configured.')
-  }
-
   const otpCode = generateOtp()
   await saveOtp(normPhone, otpCode, purpose)
 
-  let result
-  try {
-    result = await postJson('/whatsapp/SendOtp', {
-      PhoneNumber: normPhone,
-      OtpCode:     otpCode,
-      ApiToken:    API_TOKEN,
-      TemplateId:  OTP_TEMPLATE || undefined,
-    })
-  } catch (err) {
-    await logSendResult(normPhone, purpose, 'failed', null, err.message)
+  // Authentication template: positional body params, and the copy-code
+  // button's URL param must carry the code too or Meta rejects the send.
+  // Each param is capped at 15 characters ("Vittam PIN reset", 16, failed
+  // with #132018).
+  const result = await metaSend(normPhone, TEMPLATES.otp, [
+    { type: 'body', parameters: [
+      { type: 'text', text: otpCode },
+      { type: 'text', text: purpose === 'forgot_pin' ? 'PIN reset' : 'Vittam login' },
+    ] },
+    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: otpCode }] },
+  ])
+  await logSendResult(normPhone, purpose, result.sent ? 'sent' : 'failed',
+    result.campaignId, result.sent ? null : result.error)
+
+  if (!result.sent) {
+    logger.warn(`[WhatsApp] OTP to ${normPhone} (${purpose}) failed: ${result.error}`)
     throw new Error('Failed to send OTP. Please try again.')
   }
 
-  const success = result.IsSuccess === true || result.ErrorCode === 0
-  await logSendResult(
-    normPhone, purpose,
-    success ? 'sent' : 'failed',
-    result.ReturnData,
-    success ? null : (result.ErrorDescription || JSON.stringify(result)),
-  )
-
-  if (!success) {
-    throw new Error(result.ErrorDescription || 'OTP delivery failed.')
-  }
-
-  logger.info(`[WhatsApp] OTP sent to ${normPhone} (${purpose}) — CampaignId: ${result.ReturnData}`)
+  logger.info(`[WhatsApp] OTP sent to ${normPhone} (${purpose}) — MessageId: ${result.campaignId}`)
   return { sent: true }
 }
 
@@ -298,7 +340,7 @@ function postForm(path, body) {
 // ─────────────────────────────────────────────────────────────────────────────
 // sendBillLink — sends a receipt URL to a customer via WhatsApp template
 //
-// Template variables: {1} shop_name  {2} bill_number  {3} receipt_url
+// Template vittam_bill_link: {{store_name}} {{bill_number}} {{bill_link}}
 //
 // Never throws — failures are logged and returned as { sent: false, error }.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -312,50 +354,24 @@ async function sendBillLink({ phone, shopName, billNumber, receiptUrl }) {
     return { sent: false, skipped: true }
   }
 
-  if (!API_TOKEN || API_TOKEN.startsWith('REPLACE')) {
-    logger.warn('[WhatsApp] API token not configured — skipping bill send')
-    return { sent: false, error: 'API token not configured' }
-  }
-
-  if (!BILL_TEMPLATE || BILL_TEMPLATE.startsWith('REPLACE')) {
-    logger.warn('[WhatsApp] Bill template ID not configured — skipping')
-    return { sent: false, error: 'Bill template not configured' }
-  }
-
-  // Sample: comma-separated values matching template placeholders in order.
-  const clean = (v) => String(v).replace(/,/g, '')
-  const sample = [clean(shopName), clean(billNumber), receiptUrl].join(',')
-
-  let result
-  try {
-    result = await postForm('/whatsapp/SendMessage', {
-      ApiToken:     API_TOKEN,
-      TemplateId:   BILL_TEMPLATE,
-      QuickNumber:  normPhone,
-      Sample:       sample,
-      CampaignName: 'bill_receipt',
-    })
-  } catch (err) {
-    logger.error({ err }, `[WhatsApp] Network error sending receipt link for #${billNumber}`)
-    return { sent: false, error: err.message }
-  }
-
-  const success = result.IsSuccess === true || result.ErrorCode === 0
-  if (success) {
-    logger.info(`[WhatsApp] Receipt link for #${billNumber} sent to ${normPhone} — CampaignId: ${result.ReturnData}`)
+  const result = await metaSend(normPhone, TEMPLATES.bill, namedBody({
+    store_name:  shopName,
+    bill_number: billNumber,
+    bill_link:   receiptUrl,
+  }))
+  if (result.sent) {
+    logger.info(`[WhatsApp] Receipt link for #${billNumber} sent to ${normPhone} — MessageId: ${result.campaignId}`)
   } else {
-    logger.warn({ result }, `[WhatsApp] Receipt link send failed for #${billNumber}`)
+    logger.warn(`[WhatsApp] Receipt link send failed for #${billNumber}: ${result.error}`)
   }
-
-  return success
-    ? { sent: true, campaignId: result.ReturnData }
-    : { sent: false, error: result.ErrorDescription || JSON.stringify(result) }
+  return result
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // sendOnboardingAlert — notifies admin when a new business registers
 //
-// Template variables: {1} business_name  {2} owner_name  {3} phone  {4} business_type
+// Template vittam_onboarding: {{business_name}} {{owner_name}} {{owner_phone}}
+// {{business_type}}
 //
 // Never throws — failures are only logged.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -377,61 +393,31 @@ async function sendOnboardingAlert({ businessName, ownerName, phone, businessTyp
     return { sent: false, skipped: true }
   }
 
-  if (!API_TOKEN || API_TOKEN.startsWith('REPLACE')) {
-    logger.warn('[WhatsApp] API token not configured — skipping onboarding alert')
-    return { sent: false, error: 'API token not configured' }
-  }
-
-  if (!ONBOARDING_TEMPLATE || ONBOARDING_TEMPLATE.startsWith('REPLACE')) {
-    logger.warn('[WhatsApp] Onboarding template ID not configured — skipping')
-    return { sent: false, error: 'Onboarding template not configured' }
-  }
-
   const normAdmin = normalisePhone(ADMIN_PHONE)
   if (!normAdmin) {
     logger.warn('[WhatsApp] WHATSAPP_ADMIN_PHONE not set — skipping onboarding alert')
     return { sent: false, error: 'Admin phone not configured' }
   }
 
-  const clean = (v) => String(v).replace(/,/g, '')
-  const sample = [
-    clean(businessName),
-    clean(ownerName),
-    clean(phone),
-    clean(businessType),
-  ].join(',')
-
-  let result
-  try {
-    result = await postForm('/whatsapp/SendMessage', {
-      ApiToken:     API_TOKEN,
-      TemplateId:   ONBOARDING_TEMPLATE,
-      QuickNumber:  normAdmin,
-      Sample:       sample,
-      CampaignName: 'onboarding_alert',
-    })
-  } catch (err) {
-    logger.error({ err }, `[WhatsApp] Network error sending onboarding alert for "${businessName}"`)
-    return { sent: false, error: err.message }
-  }
-
-  const success = result.IsSuccess === true || result.ErrorCode === 0
-  if (success) {
-    logger.info(`[WhatsApp] Onboarding alert sent for "${businessName}" — CampaignId: ${result.ReturnData}`)
+  const result = await metaSend(normAdmin, TEMPLATES.onboarding, namedBody({
+    business_name: businessName,
+    owner_name:    ownerName,
+    owner_phone:   phone,
+    business_type: businessType,
+  }))
+  if (result.sent) {
+    logger.info(`[WhatsApp] Onboarding alert sent for "${businessName}" — MessageId: ${result.campaignId}`)
   } else {
-    logger.warn({ result }, `[WhatsApp] Onboarding alert failed for "${businessName}"`)
+    logger.warn(`[WhatsApp] Onboarding alert failed for "${businessName}": ${result.error}`)
   }
-
-  return success
-    ? { sent: true, campaignId: result.ReturnData }
-    : { sent: false, error: result.ErrorDescription || JSON.stringify(result) }
+  return result
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // sendDemoRequest — notifies admin when someone books a demo on the landing page
 //
-// Template 677 variables:
-//   {1} name  {2} mobile  {3} business_type  {4} date  {5} time  {6} current_software
+// Template vittam_demo: {{customer_name}} {{mobile_number}} {{business_type}}
+//   {{preferred_date}} {{preferred_time}} {{current_billing_software}}
 //
 // Same admin-alert shape as sendOnboardingAlert above, including the
 // non-production gate: this pages a real person, and the landing page runs
@@ -452,54 +438,27 @@ async function sendDemoRequest({ name, mobile, businessType, date, time, current
     return { sent: false, skipped: true }
   }
 
-  if (!API_TOKEN || API_TOKEN.startsWith('REPLACE')) {
-    logger.warn('[WhatsApp] API token not configured — skipping demo request')
-    return { sent: false, error: 'API token not configured' }
-  }
-
   const normAdmin = normalisePhone(ADMIN_PHONE)
   if (!normAdmin) {
     logger.warn('[WhatsApp] WHATSAPP_ADMIN_PHONE not set — skipping demo request')
     return { sent: false, error: 'Admin phone not configured' }
   }
 
-  // Sample is a COMMA-SEPARATED list, so a comma inside any value would shift
-  // every later variable into the wrong placeholder. Same guard the onboarding
-  // alert uses — these values are typed by the public, so it matters more here.
-  const clean = (v) => String(v ?? '').replace(/,/g, ' ').trim() || '-'
-  const sample = [
-    clean(name),
-    clean(mobile),
-    clean(businessType),
-    clean(date),
-    clean(time),
-    clean(currentSoftware),
-  ].join(',')
-
-  let result
-  try {
-    result = await postForm('/whatsapp/SendMessage', {
-      ApiToken:     API_TOKEN,
-      TemplateId:   DEMO_TEMPLATE,
-      QuickNumber:  normAdmin,
-      Sample:       sample,
-      CampaignName: 'demo_request',
-    })
-  } catch (err) {
-    logger.error({ err }, `[WhatsApp] Network error sending demo request from "${name}"`)
-    return { sent: false, error: err.message }
-  }
-
-  const success = result.IsSuccess === true || result.ErrorCode === 0
-  if (success) {
-    logger.info(`[WhatsApp] Demo request sent for "${name}" — CampaignId: ${result.ReturnData}`)
+  // Typed by the public: waText (in namedBody) strips what Meta would reject.
+  const result = await metaSend(normAdmin, TEMPLATES.demo, namedBody({
+    customer_name:            name,
+    mobile_number:            mobile,
+    business_type:            businessType,
+    preferred_date:           date,
+    preferred_time:           time,
+    current_billing_software: currentSoftware,
+  }))
+  if (result.sent) {
+    logger.info(`[WhatsApp] Demo request sent for "${name}" — MessageId: ${result.campaignId}`)
   } else {
-    logger.warn({ result }, `[WhatsApp] Demo request failed for "${name}"`)
+    logger.warn(`[WhatsApp] Demo request failed for "${name}": ${result.error}`)
   }
-
-  return success
-    ? { sent: true, campaignId: result.ReturnData }
-    : { sent: false, error: result.ErrorDescription || JSON.stringify(result) }
+  return result
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

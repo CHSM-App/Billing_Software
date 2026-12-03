@@ -707,7 +707,7 @@
   "itemsTitle": "Items / Menu",
   "categoryOrderTitle": "Reorder Categories",
   "categoryOrderTooltip": "Reorder categories",
-  "categoryOrderHint": "Drag to arrange the order these appear in on the billing screen. Saved on this device only.",
+  "categoryOrderHint": "Drag to arrange the order these appear in on the billing screen. Applies to all your devices.",
   "categoryOrderEmpty": "No major categories yet — file some items under one first.",
   "menuPhotosTitle": "Menu Photos",
   "menuPhotosTooltip": "Menu photos",

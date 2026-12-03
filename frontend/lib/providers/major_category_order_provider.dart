@@ -1,15 +1,16 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../api.dart' show saveBusinessPrefs;
 import '../storage.dart';
 import 'items_provider.dart' show categoryTreeProvider;
 
-/// The major-category chip strip's display order, as arranged by drag-and-drop
-/// on THIS device. Persisted locally per business (see storage.dart) —
-/// deliberately never synced to the server, so two staff on two phones are
-/// each free to arrange the strip however suits them, and a fresh install
-/// starts from the plain alphabetical default with nothing to configure.
+/// The major-category chip strip's display order, as the owner arranged it by
+/// drag-and-drop. One order for the whole shop: saved to the server
+/// (businesses.major_category_order) and cached on each device per business
+/// (see storage.dart), which login and /license refresh (syncBusinessPrefs).
 ///
 /// Falls back to alphabetical — the order [categoryTreeProvider] already
 /// produces — for a business that has never customised it, and for any major
@@ -91,6 +92,9 @@ class MajorCategoryOrderNotifier extends AsyncNotifier<List<String>> {
     final businessId = await getBusinessId();
     if (businessId == null || businessId.isEmpty) return;
     await saveMajorCategoryOrder(businessId, jsonEncode(newOrder));
+    // Not awaited: [build] waits on [_pendingSave], and must not wait on the
+    // network.
+    unawaited(saveBusinessPrefs({'major_category_order': newOrder}));
   }
 
   Future<void> reload() async {

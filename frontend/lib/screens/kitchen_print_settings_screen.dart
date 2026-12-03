@@ -1,7 +1,10 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n_ext.dart';
 import '../services/printer_service.dart';
+import '../api.dart' show saveBusinessPrefs;
 import '../storage.dart';
 import 'printer_setup_screen.dart'
     show
@@ -73,6 +76,7 @@ class _KitchenPrintSettingsBodyState extends State<KitchenPrintSettingsBody> {
   Future<void> _setAutoPrint(bool on) async {
     setState(() => _autoPrint = on);
     await saveKitchenAutoPrint(on);
+    unawaited(saveBusinessPrefs({'kitchen_auto_print': on}));
     // Turning it on with nothing to print to is the one combination that would
     // silently do nothing, so say so at the moment of the decision.
     if (on && _kitchenPrinter == null && _billingPrinter == null) {
@@ -84,6 +88,7 @@ class _KitchenPrintSettingsBodyState extends State<KitchenPrintSettingsBody> {
   Future<void> _setPaperSize(String size) async {
     setState(() => _paperSize = size);
     await saveKitchenPaperSize(size);
+    unawaited(saveBusinessPrefs({'kitchen_paper_size': size}));
   }
 
   Future<void> _connect() async {

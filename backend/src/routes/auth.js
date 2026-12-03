@@ -8,6 +8,7 @@ const { loginLimiter, loginIpFailLimiter, otpPhoneDailyLimiter, registerLimiter,
 const { requireAuth } = require('../auth');
 const logger = require('../logger');
 const billSettings = require('../billSettings');
+const businessPrefs = require('../businessPrefs');
 const audit = require('../audit');
 const whatsapp = require('../whatsapp');
 const { uniqueStoreToken } = require('../storeToken');
@@ -502,6 +503,7 @@ router.post('/login', loginIpFailLimiter, loginLimiter, async (req, res) => {
                b.gst_enabled, b.gst_number, b.default_sac_code, b.fssai_number,
                b.round_off_enabled, b.show_item_no, b.quotations_enabled, b.staff_can_edit_price, b.batch_tracking_enabled, b.staff_see_cost, b.store_enabled, b.logo_url, b.print_logo,
                b.bill_footer_note, b.bill_settings,
+               b.major_category_order, b.paper_size, b.kitchen_paper_size, b.kitchen_auto_print,
                s.allow_mobile, s.allow_desktop, s.allow_online_store, s.allow_customers
         FROM users u
         JOIN businesses b ON u.business_id = b.id
@@ -655,6 +657,8 @@ router.post('/login', loginIpFailLimiter, loginLimiter, async (req, res) => {
         // What prints on a bill (Billing Setup) — same reason as the logo.
         bill_footer_note: row.bill_footer_note ?? null,
         bill_settings: billSettings.parse(row.bill_settings),
+        // Shop-wide category order + printer options (migration 083).
+        ...businessPrefs.parse(row),
         // Online store master switch. Sent at login so a CASHIER's shell knows
         // whether to poll the order queue — the business profile that carries
         // this is owner-only, so they could not find out any other way.

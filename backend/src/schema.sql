@@ -32,6 +32,11 @@ CREATE TABLE businesses (
     bill_footer_note NVARCHAR(500)    NULL,
     -- What prints on a bill, JSON (migration 061). Shape: src/billSettings.js.
     bill_settings    NVARCHAR(2000)   NULL,
+    -- Shop-wide app preferences (migration 083). Shape: src/businessPrefs.js.
+    major_category_order NVARCHAR(MAX) NULL,
+    paper_size       NVARCHAR(10)     NULL,
+    kitchen_paper_size NVARCHAR(10)   NULL,
+    kitchen_auto_print BIT            NULL,
     -- Online store (added via migration 037) — a public, shop-level ordering
     -- link. See online_orders at the bottom of this file.
     store_enabled          BIT           NOT NULL DEFAULT 0,

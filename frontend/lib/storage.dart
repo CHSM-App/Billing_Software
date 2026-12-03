@@ -408,13 +408,12 @@ class AuthStorage {
   static String _keyChargeSuggestions(String businessId) =>
       'charge_suggestions_$businessId';
 
-  // Major-category display order — a PHONE preference, deliberately never
-  // synced to the server: two staff on two devices are free to browse the
-  // billing screen's chip strip in whatever order suits them, and a new
-  // install starts from the plain alphabetical default. Stored as a JSON
-  // string list; the provider owns decoding it and merging in majors this
-  // device has never seen before. Keyed by business for the same reason as
-  // charge suggestions above.
+  // Major-category display order — the device's copy of the shop-wide order
+  // (businesses.major_category_order), refreshed by syncBusinessPrefs. The
+  // paper sizes and kitchen auto-print below are cached the same way. Stored
+  // as a JSON string list; the provider owns decoding it and merging in majors
+  // this device has never seen before. Keyed by business for the same reason
+  // as charge suggestions above.
   static String _keyMajorCategoryOrder(String businessId) =>
       'major_category_order_$businessId';
 
@@ -430,8 +429,8 @@ class AuthStorage {
 
   // How often this device has settled bills in each payment mode, as a JSON
   // map mode → count. The billing screen's "+" (add a payment) picks the
-  // most-used mode not already on the bill. Per device and per business, like
-  // the major-category order: it describes this counter's habits.
+  // most-used mode not already on the bill. Per device and per business: it
+  // describes this counter's habits.
   static String _keyPaymentModeUse(String businessId) =>
       'payment_mode_use_$businessId';
 

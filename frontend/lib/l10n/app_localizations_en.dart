@@ -2117,7 +2117,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get categoryOrderHint =>
-      'Drag to arrange the order these appear in on the billing screen. Saved on this device only.';
+      'Drag to arrange the order these appear in on the billing screen. Applies to all your devices.';
 
   @override
   String get categoryOrderEmpty =>

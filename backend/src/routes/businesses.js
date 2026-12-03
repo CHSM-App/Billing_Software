@@ -6,6 +6,7 @@ const { requireAuth } = require('../auth');
 const audit = require('../audit');
 const logger = require('../logger');
 const billSettings = require('../billSettings');
+const businessPrefs = require('../businessPrefs');
 const batches = require('../batches');
 const { isBusinessPhone } = require('../validate');
 const {
@@ -593,6 +594,29 @@ router.delete('/logo', requireAuth, ownerOnly, async (req, res) => {
   } catch (err) {
     logger.error({ err }, 'Delete logo error');
     return res.status(500).json({ error: 'Failed to remove the logo' });
+  }
+});
+
+// PUT /api/businesses/prefs — shop-wide app preferences (businessPrefs.js).
+// Only the keys sent are changed. Returns all of them, as saved.
+router.put('/prefs', requireAuth, async (req, res) => {
+  const r = businessPrefs.normalize(req.body, req.user.role);
+  if (r.error) return res.status(r.status).json({ error: r.error });
+  try {
+    await poolConnect;
+    const q = pool.request().input('id', sql.UniqueIdentifier, req.user.business_id);
+    for (const [col, type, value] of r.cols) q.input(col, type, value);
+    const result = await q.query(`
+      UPDATE businesses SET ${r.cols.map(([col]) => `${col} = @${col}`).join(', ')}
+      OUTPUT INSERTED.major_category_order, INSERTED.paper_size,
+             INSERTED.kitchen_paper_size, INSERTED.kitchen_auto_print
+      WHERE id = @id`);
+    const row = result.recordset && result.recordset[0];
+    if (!row) return res.status(404).json({ error: 'Business not found' });
+    return res.json(businessPrefs.parse(row));
+  } catch (err) {
+    logger.error({ err }, 'Save business prefs error');
+    return res.status(500).json({ error: 'Failed to save settings' });
   }
 });
 

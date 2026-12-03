@@ -282,6 +282,8 @@ class _LoginScreenState extends ConsumerState<_LoginView>
           business['logo_url'] as String?, business['print_logo'] == true);
       // And what the owner chose to print (Billing Setup).
       await BillSettings.sync(business);
+      // Shop-wide category order + printer options.
+      await syncBusinessPrefs(business);
       NotificationService.instance.init();
       await ref.read(sessionProvider.notifier).refresh();
       ref.invalidate(itemsProvider);

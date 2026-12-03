@@ -2113,7 +2113,7 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String get categoryOrderHint =>
-      'बिलिंग स्क्रीनवर दिसण्याचा क्रम ठरवण्यासाठी ओढा. फक्त याच डिव्हाइसवर जतन होईल.';
+      'बिलिंग स्क्रीनवर दिसण्याचा क्रम ठरवण्यासाठी ओढा. तुमच्या सर्व डिव्हाइसवर लागू होईल.';
 
   @override
   String get categoryOrderEmpty =>

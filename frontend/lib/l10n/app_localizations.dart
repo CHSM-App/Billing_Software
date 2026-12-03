@@ -3815,7 +3815,7 @@ abstract class AppLocalizations {
   /// No description provided for @categoryOrderHint.
   ///
   /// In en, this message translates to:
-  /// **'Drag to arrange the order these appear in on the billing screen. Saved on this device only.'**
+  /// **'Drag to arrange the order these appear in on the billing screen. Applies to all your devices.'**
   String get categoryOrderHint;
 
   /// No description provided for @categoryOrderEmpty.

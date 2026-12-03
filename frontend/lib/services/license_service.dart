@@ -193,6 +193,8 @@ class LicenseService {
         await syncBusinessLogo(
             data['logo_url'] as String?, data['print_logo'] as bool);
       }
+      // Shop-wide category order + printer options, same reason.
+      await syncBusinessPrefs(data);
       // The owner's Quotations switch, same reason.
       if (data['quotations_enabled'] is bool) {
         await updateQuotationsEnabled(data['quotations_enabled'] as bool);

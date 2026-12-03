@@ -3,6 +3,7 @@ const { pool, poolConnect, sql } = require('../db');
 const { requireAuth } = require('../auth');
 const logger = require('../logger');
 const billSettings = require('../billSettings');
+const businessPrefs = require('../businessPrefs');
 const { TERMS_VERSION } = require('../legal');
 
 const router = Router();
@@ -62,6 +63,7 @@ router.get('/', requireAuth, async (req, res) => {
         b.print_logo,
         b.bill_footer_note,
         b.bill_settings,
+        b.major_category_order, b.paper_size, b.kitchen_paper_size, b.kitchen_auto_print,
         -- The caller's role AS IT IS NOW, not as their 8-hour access token
         -- claims. This endpoint is hit on every app open/resume, so it is where
         -- a device finds out its role was changed underneath it.
@@ -153,6 +155,9 @@ router.get('/', requireAuth, async (req, res) => {
       // Billing Setup — reaches staff devices the same way.
       bill_footer_note: sub.bill_footer_note ?? null,
       bill_settings: billSettings.parse(sub.bill_settings),
+      // Shop-wide category order + printer options (migration 083) — how a
+      // change on one device reaches the others.
+      ...businessPrefs.parse(sub),
       // Null when the user row is gone (deleted staff) — the client treats
       // any mismatch with its cached role, including null, as "log out".
       current_role: sub.current_role ?? null,

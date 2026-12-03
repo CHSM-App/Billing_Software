@@ -1,8 +1,11 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../l10n/l10n_ext.dart';
 import '../services/printer_service.dart';
+import '../api.dart' show saveBusinessPrefs;
 import '../storage.dart';
 import '../theme/app_theme.dart';
 import 'kitchen_print_settings_screen.dart' show KitchenPrintSettingsBody;
@@ -145,6 +148,7 @@ class _BillingPrinterBodyState extends State<_BillingPrinterBody> {
   Future<void> _selectPaperSize(String size) async {
     setState(() => _paperSize = size);
     await savePaperSize(size);
+    unawaited(saveBusinessPrefs({'paper_size': size}));
     // Bump the printer revision so paperSizeProvider (and the billing screen's
     // Print/Save button) reflect the change immediately.
     PrinterService.instance.activePrinterRevision.value++;

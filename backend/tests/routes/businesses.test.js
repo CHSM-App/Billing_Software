@@ -386,3 +386,59 @@ test('switching inventory off also switches batches off', async () => {
   const upd = mockRequest.query.mock.calls.map((c) => c[0]).find((s) => /UPDATE businesses/.test(s));
   expect(upd).toMatch(/batch_tracking_enabled = @batch_tracking_enabled/);
 });
+
+// ------------------------------------------------------------------
+// PUT /api/businesses/prefs — shop-wide category order + printer options
+// ------------------------------------------------------------------
+describe('PUT /api/businesses/prefs', () => {
+  const saved = (row) => {
+    mockRequest.query.mockResolvedValueOnce({ recordset: [row] });
+  };
+
+  test('owner saves the category order; only sent keys are updated', async () => {
+    saved({ major_category_order: '["Tea","Snacks"]', paper_size: null,
+      kitchen_paper_size: null, kitchen_auto_print: null });
+    const res = await request(app)
+      .put('/api/businesses/prefs')
+      .set(authHeader())
+      .send({ major_category_order: ['Tea', 'Snacks'] });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ major_category_order: ['Tea', 'Snacks'],
+      paper_size: null, kitchen_paper_size: null, kitchen_auto_print: null });
+    const q = mockRequest.query.mock.calls[0][0];
+    expect(q).toMatch(/SET major_category_order = @major_category_order\s/);
+    expect(q).not.toMatch(/paper_size = @/);
+  });
+
+  test('a cashier can save printer options but not the category order', async () => {
+    saved({ major_category_order: null, paper_size: 'mm58',
+      kitchen_paper_size: 'mm80', kitchen_auto_print: true });
+    const ok = await request(app)
+      .put('/api/businesses/prefs')
+      .set(authHeader({ role: 'cashier' }))
+      .send({ paper_size: 'mm58', kitchen_paper_size: 'mm80', kitchen_auto_print: true });
+    expect(ok.status).toBe(200);
+    expect(ok.body.kitchen_auto_print).toBe(true);
+
+    const denied = await request(app)
+      .put('/api/businesses/prefs')
+      .set(authHeader({ role: 'cashier' }))
+      .send({ major_category_order: ['Tea'] });
+    expect(denied.status).toBe(403);
+  });
+
+  test.each([
+    [{ paper_size: 'a3' }],
+    [{ kitchen_paper_size: 'a4' }],
+    [{ kitchen_auto_print: 'yes' }],
+    [{ major_category_order: 'Tea' }],
+    [{}],
+  ])('rejects %j', async (body) => {
+    const res = await request(app)
+      .put('/api/businesses/prefs')
+      .set(authHeader())
+      .send(body);
+    expect(res.status).toBe(400);
+    expect(mockRequest.query).not.toHaveBeenCalled();
+  });
+});

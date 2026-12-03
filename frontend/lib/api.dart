@@ -912,6 +912,39 @@ Future<void> deleteBusinessLogo() async {
   _parse(await _authDelete(Uri.parse('$baseUrl/businesses/logo')));
 }
 
+/// Save shop-wide preferences — any of major_category_order, paper_size,
+/// kitchen_paper_size, kitchen_auto_print — so every device (and a reinstall)
+/// gets them via [syncBusinessPrefs]. The caller has already saved them on
+/// this device; a failure (offline) is only logged.
+// ponytail: an offline save isn't retried, so the next sync brings back the
+// server's older value. Queue it like offline bills if that bites.
+Future<void> saveBusinessPrefs(Map<String, Object> prefs) async {
+  try {
+    _parse(await _authPut(Uri.parse('$baseUrl/businesses/prefs'),
+        body: jsonEncode(prefs)));
+  } catch (e) {
+    dev.log('Prefs save failed: $e');
+  }
+}
+
+/// Bring this device's cached preferences in line with the server's (from
+/// login or /license). A null field was never saved on the server, so the
+/// device keeps its own.
+Future<void> syncBusinessPrefs(Map<String, dynamic> data) async {
+  final order = data['major_category_order'];
+  final businessId = await getBusinessId();
+  if (order is List && businessId != null && businessId.isNotEmpty) {
+    await saveMajorCategoryOrder(businessId, jsonEncode(order));
+  }
+  if (data['paper_size'] is String) await savePaperSize(data['paper_size']);
+  if (data['kitchen_paper_size'] is String) {
+    await saveKitchenPaperSize(data['kitchen_paper_size']);
+  }
+  if (data['kitchen_auto_print'] is bool) {
+    await saveKitchenAutoPrint(data['kitchen_auto_print']);
+  }
+}
+
 /// Bring this device's cached logo in line with the server's [url] and
 /// [printLogo] flag (from login, /license or the owner's own change). The
 /// bytes are only downloaded when the URL changed — its ?v= stamp changes on
