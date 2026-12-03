@@ -524,7 +524,7 @@ router.put('/store-qr', requireAuth, ownerOnly, jpegBody, async (req, res) => {
     await poolConnect;
     const fileName = `${req.user.business_id}.jpg`;
     await fs.promises.writeFile(path.join(STORE_QR_DIR, fileName), req.body);
-    const qrUrl = `/uploads/store/${fileName}?v=${Date.now()}`;
+    const qrUrl = `/media/store/${fileName}?v=${Date.now()}`;
 
     await pool.request()
       .input('id', sql.UniqueIdentifier, req.user.business_id)
@@ -569,7 +569,7 @@ router.put('/logo', requireAuth, ownerOnly, jpegBody, async (req, res) => {
     await poolConnect;
     const fileName = `${req.user.business_id}.jpg`;
     await fs.promises.writeFile(path.join(LOGO_DIR, fileName), req.body);
-    const logoUrl = `/uploads/logo/${fileName}?v=${Date.now()}`;
+    const logoUrl = `/media/logo/${fileName}?v=${Date.now()}`;
 
     await pool.request()
       .input('id', sql.UniqueIdentifier, req.user.business_id)

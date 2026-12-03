@@ -33,7 +33,7 @@ const MAX_BASE_LEN = 24; // leaves room for '-9999' and then some
  */
 const RESERVED = new Set([
   'menu', 'orders', 'send-otp', 'verify-otp',
-  'store', 'api', 'admin', 'uploads', 'assets', 'static',
+  'store', 'api', 'admin', 'uploads', 'media', 'assets', 'static',
   'index', 'health', 'login', 'order', 'receipt',
 ]);
 

@@ -8,7 +8,7 @@ import '../utils/jpeg_compress.dart';
 import '../widgets/app_widgets.dart';
 
 /// Full URL for a stored image_url. The server returns a root-relative path
-/// like `/uploads/items/ITEM.jpg?v=123`; prefix it with the API host (baseUrl
+/// like `/media/items/ITEM.jpg?v=123`; prefix it with the API host (baseUrl
 /// without its trailing `/api`) so Image.network can load it.
 String itemImageUrl(String relative) {
   var host = baseUrl;

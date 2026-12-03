@@ -208,7 +208,7 @@ describe('PUT /api/businesses/logo', () => {
       .set('Content-Type', 'image/jpeg')
       .send(jpeg);
     expect(res.status).toBe(200);
-    expect(res.body.logo_url).toMatch(/^\/uploads\/logo\/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb\.jpg\?v=\d+$/);
+    expect(res.body.logo_url).toMatch(/^\/media\/logo\/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb\.jpg\?v=\d+$/);
     const file = path.join(__dirname, '..', '..', 'uploads', 'logo', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.jpg');
     expect(fs.existsSync(file)).toBe(true);
     fs.unlinkSync(file);

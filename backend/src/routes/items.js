@@ -60,7 +60,7 @@ function inputPack(request, packUnit, packSize, off = false) {
 
 // Item photos are compressed on the device and uploaded as JPEG. They live on
 // disk under backend/uploads/items and are served by an explicit static mount
-// at /uploads (see server.js); the public URL path is stored in items.image_url.
+// at /media (see server.js); the public URL path is stored in items.image_url.
 //
 // IMPORTANT: this dir is OUTSIDE public/ on purpose. CI rebuilds public/ (the
 // landing page) and force-pushes the backend folder to an orphan branch, so
@@ -832,7 +832,7 @@ router.put('/:id/image', requireAuth, ownerOnly, jpegBody, async (req, res) => {
     // replaced photo shows immediately despite the stable filename.
     const fileName = `${req.params.id}.jpg`;
     await fs.promises.writeFile(path.join(UPLOAD_DIR, fileName), buf);
-    const imageUrl = `/uploads/items/${fileName}?v=${Date.now()}`;
+    const imageUrl = `/media/items/${fileName}?v=${Date.now()}`;
 
     await pool.request()
       .input('id', sql.UniqueIdentifier, req.params.id)

@@ -115,17 +115,19 @@ app.get('/acceptable-use', (req, res) => res.redirect(301, '/terms'));
 app.use(express.static(PUBLIC_DIR, { extensions: ['html'] }));
 
 // Customer-uploaded item photos live in backend/uploads (OUTSIDE public/, which
-// CI rebuilds and force-pushes on deploy). Served read-only at /uploads so the
-// URL stored in items.image_url ("/uploads/items/<id>.jpg") resolves. Long cache
+// CI rebuilds and force-pushes on deploy). Served read-only at /media so the
+// URL stored in items.image_url ("/media/items/<id>.jpg") resolves. Long cache
 // since filenames are stable and the app appends a ?v= cache-buster on change.
 //
-// Read + sent by hand, not express.static: static is built on the same `send`
-// that 404s on files that exist under iisnode (see routes/public_order.js), so
-// uploaded photos were on disk but never reached the app. Only the three upload
-// folders and "<id>.jpg" names are accepted, so no path can escape UPLOADS_DIR.
+// The URL prefix must NOT be a real folder under the site root. On the Plesk
+// host, IIS answers any URL that matches a file on disk itself (empty 404)
+// before the web.config rewrite hands it to Node — so the old "/uploads/..."
+// URLs, the folder's own path, never reached Express. Migration 084 moved
+// stored URLs over. Only the three upload folders and "<id>.jpg" names are
+// accepted, so no path can escape UPLOADS_DIR.
 const UPLOADS_DIR = path.join(__dirname, '..', 'uploads');
 const UPLOAD_NAME = /^[0-9A-Fa-f-]{36}\.jpg$/;
-app.get('/uploads/:dir/:file', (req, res, next) => {
+app.get('/media/:dir/:file', (req, res, next) => {
   const { dir, file } = req.params;
   if (!['items', 'logo', 'store'].includes(dir) || !UPLOAD_NAME.test(file)) return next();
   const abs = path.join(UPLOADS_DIR, dir, file);
