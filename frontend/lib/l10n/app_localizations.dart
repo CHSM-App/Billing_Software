@@ -2480,6 +2480,18 @@ abstract class AppLocalizations {
   /// **'Tax:'**
   String get receiptTax;
 
+  /// No description provided for @receiptGstBreakup.
+  ///
+  /// In en, this message translates to:
+  /// **'GST Breakup'**
+  String get receiptGstBreakup;
+
+  /// No description provided for @receiptColTaxable.
+  ///
+  /// In en, this message translates to:
+  /// **'Taxable'**
+  String get receiptColTaxable;
+
   /// No description provided for @receiptCgst.
   ///
   /// In en, this message translates to:
@@ -8385,6 +8397,204 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Undo credit note {number}? The goods come off stock again.'**
   String returnUndoConfirm(String number);
+
+  /// No description provided for @printersTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Printers'**
+  String get printersTitle;
+
+  /// No description provided for @printersBillPrinter.
+  ///
+  /// In en, this message translates to:
+  /// **'Bill printer'**
+  String get printersBillPrinter;
+
+  /// No description provided for @printersKitchenPrinter.
+  ///
+  /// In en, this message translates to:
+  /// **'Kitchen printer'**
+  String get printersKitchenPrinter;
+
+  /// No description provided for @printersChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Change'**
+  String get printersChange;
+
+  /// No description provided for @printersConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect a printer'**
+  String get printersConnect;
+
+  /// No description provided for @printersNoPrinter.
+  ///
+  /// In en, this message translates to:
+  /// **'No printer connected'**
+  String get printersNoPrinter;
+
+  /// No description provided for @printersNoPrinterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap Connect to pick your printer.'**
+  String get printersNoPrinterHint;
+
+  /// No description provided for @printersKitchenFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Tickets print on the bill printer ({name})'**
+  String printersKitchenFallback(String name);
+
+  /// No description provided for @printersInch.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} inch'**
+  String printersInch(String n);
+
+  /// No description provided for @printersPdfInvoice.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF invoice'**
+  String get printersPdfInvoice;
+
+  /// No description provided for @printersAddAnother.
+  ///
+  /// In en, this message translates to:
+  /// **'Add another printer'**
+  String get printersAddAnother;
+
+  /// No description provided for @printersHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Need help? Make sure Bluetooth is on and the printer is paired in phone settings.'**
+  String get printersHelp;
+
+  /// No description provided for @printersConnectSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how your printer connects.'**
+  String get printersConnectSubtitle;
+
+  /// No description provided for @printersBluetooth.
+  ///
+  /// In en, this message translates to:
+  /// **'Bluetooth'**
+  String get printersBluetooth;
+
+  /// No description provided for @printersBluetoothHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Paired in phone settings'**
+  String get printersBluetoothHint;
+
+  /// No description provided for @printersWifi.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi / LAN'**
+  String get printersWifi;
+
+  /// No description provided for @printersWifiHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the printer\'s IP address'**
+  String get printersWifiHint;
+
+  /// No description provided for @printersUsb.
+  ///
+  /// In en, this message translates to:
+  /// **'USB'**
+  String get printersUsb;
+
+  /// No description provided for @printersUsbHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugged into this device'**
+  String get printersUsbHint;
+
+  /// No description provided for @printersFoundNearby.
+  ///
+  /// In en, this message translates to:
+  /// **'Found nearby'**
+  String get printersFoundNearby;
+
+  /// No description provided for @printersRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get printersRefresh;
+
+  /// No description provided for @printersUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Use'**
+  String get printersUse;
+
+  /// No description provided for @printersInUseFor.
+  ///
+  /// In en, this message translates to:
+  /// **'in use for {role}'**
+  String printersInUseFor(String role);
+
+  /// No description provided for @printersNoneFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No printers found yet. Pair the printer first, then tap Refresh.'**
+  String get printersNoneFound;
+
+  /// No description provided for @printersRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this printer'**
+  String get printersRemove;
+
+  /// No description provided for @printersAutoPrint.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-print'**
+  String get printersAutoPrint;
+
+  /// No description provided for @printersAutoPrintTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Print new orders automatically'**
+  String get printersAutoPrintTitle;
+
+  /// No description provided for @printersAutoPrintHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Works while the app is open'**
+  String get printersAutoPrintHint;
+
+  /// No description provided for @printersAutoPrintWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn this on for one device only, or tickets will print twice.'**
+  String get printersAutoPrintWarning;
+
+  /// No description provided for @printersTicketWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Ticket width'**
+  String get printersTicketWidth;
+
+  /// No description provided for @printersRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Used before'**
+  String get printersRecent;
+
+  /// No description provided for @printersAddByIp.
+  ///
+  /// In en, this message translates to:
+  /// **'Add by IP address'**
+  String get printersAddByIp;
+
+  /// No description provided for @printersAddPrinter.
+  ///
+  /// In en, this message translates to:
+  /// **'Add printer'**
+  String get printersAddPrinter;
 }
 
 class _AppLocalizationsDelegate

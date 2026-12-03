@@ -58,7 +58,7 @@ function txDb() {
       query: jest.fn((s) => {
         calls.push({ s, inputs });
         const ok = (rs = []) => Promise.resolve({ recordset: rs, rowsAffected: [rs.length || 1] });
-        if (/COUNT\(\*\) AS cnt/.test(s)) return ok([{ cnt: 0 }]);
+        if (/AS cnt/.test(s)) return ok([{ cnt: 0 }]);
         if (/INSERT INTO bills/.test(s)) return ok([{ id: BILL_ID }]);
         if (/FROM businesses/.test(s)) return ok([{ inventory_enabled: false, round_off_enabled: false, gst_enabled: false }]);
         if (/^\s*SELECT[\s\S]*FROM items\b/.test(s)) return ok([{ id: ITEM_ID, name: 'Rice', price: 50, tax_rate: null }]);
@@ -413,6 +413,7 @@ describe('receipt for a shop that never opened Billing Setup', () => {
     shop_name: 'My Shop', address: '123 Main St', shop_phone: '9876500000',
     gst_number: '27ABCDE1234F1Z5', fssai_number: '12345678901234', bill_footer_note: 'Visit again',
     billed_by: 'Ramesh', bill_settings: null, // + no customer_address / gstin / warranty_extra_data
+    gst_enabled: true, // a GST-registered shop — the GSTIN line only prints then
   };
   const items = [{ item_name: 'Rice', quantity: 2, unit_price: 50, line_total: 100 }];
   const get = (q = '') => {

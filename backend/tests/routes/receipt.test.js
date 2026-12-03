@@ -179,7 +179,20 @@ describe('GET /receipt/:token', () => {
 
     const res = await request(app).get(`/receipt/${RECEIPT_TOKEN}`);
     expect(res.text).toContain('Vengurla');
-    expect(res.text).toContain('GSTIN123');
+  });
+
+  test('GSTIN shows only when GST invoices are on', async () => {
+    mockRequest.query
+      .mockResolvedValueOnce({ recordset: [{ ...sampleBillRow, gst_enabled: true }], rowsAffected: [1] })
+      .mockResolvedValueOnce({ recordset: sampleItems, rowsAffected: [1] });
+    const on = await request(app).get(`/receipt/${RECEIPT_TOKEN}`);
+    expect(on.text).toContain('GSTIN123');
+
+    mockRequest.query
+      .mockResolvedValueOnce({ recordset: [{ ...sampleBillRow, gst_enabled: false }], rowsAffected: [1] })
+      .mockResolvedValueOnce({ recordset: sampleItems, rowsAffected: [1] });
+    const off = await request(app).get(`/receipt/${RECEIPT_TOKEN}`);
+    expect(off.text).not.toContain('GSTIN');
   });
 
   test('HTML works without customer info', async () => {
@@ -274,6 +287,27 @@ describe('GET /receipt/:token', () => {
     expect(res.text).toContain('GSTIN123');
     expect(res.text).toContain('9963');
     expect(res.text).not.toContain('>Tax<'); // combined Tax row replaced by the split
+  });
+
+  test('GST Summary and CGST/SGST totals agree to the paisa (120 incl. 5%)', async () => {
+    const bill = {
+      ...sampleBillRow, subtotal: 114.29, tax_amount: 5.71, total: 120, gst_enabled: true,
+    };
+    const items = [
+      { item_name: 'Basmati Rice', quantity: 1, unit_price: 114.2857, tax_rate: 5, line_total: 120 },
+    ];
+    for (const q of ['', '?p=a4']) {
+      mockRequest.query
+        .mockResolvedValueOnce({ recordset: [bill], rowsAffected: [1] })
+        .mockResolvedValueOnce({ recordset: items, rowsAffected: [1] });
+      const res = await request(app).get(`/receipt/${RECEIPT_TOKEN}${q}`);
+      expect(res.status).toBe(200);
+      expect(res.text).toContain('2.86');
+      expect(res.text).toContain('2.85');
+      // Before: the summary printed tax/2 = 2.86 in BOTH columns.
+      expect((res.text.match(/2.86/g) || []).length)
+        .toBe((res.text.match(/2.85/g) || []).length);
+    }
   });
 
   test('handles items with decimal quantities', async () => {

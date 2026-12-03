@@ -1,0 +1,344 @@
+diff --git a/frontend/lib/services/printer_service_native.dart b/frontend/lib/services/printer_service_native.dart
+index 8ba1945c..bd4e553f 100644
+--- a/frontend/lib/services/printer_service_native.dart
++++ b/frontend/lib/services/printer_service_native.dart
+@@ -9,7 +9,8 @@ import 'dart:typed_data' show Uint8List;
+ import 'dart:ui' show TextAlign;
+ import 'dart:ui' as ui show Image;
+ import 'package:ffi/ffi.dart' show using, StringUtf16Pointer;
+-import 'package:flutter/foundation.dart' show kIsWeb, ValueNotifier;
++import 'package:flutter/foundation.dart'
++    show kIsWeb, ValueNotifier, visibleForTesting;
+ import 'package:win32/win32.dart' as win
+     show OpenPrinter, StartDocPrinter, WritePrinter, EndDocPrinter,
+         ClosePrinter, DOC_INFO_1;
+@@ -893,7 +894,12 @@ class PrinterService {
+     // amount like "1100.00" never wraps inside its cell. The separators consume
+     // no fraction of their own (they are drawn ON the boundaries), so the
+     // character counts are scaled by the data columns only.
+-    final showGstCol = p.gstCols > 0;
++    // Billing Setup's Tax summary on a GST bill: items grouped under slab
++    // headings ("2) CGST @ 2.5%, SGST @ 2.5%") and a GST Breakup table after
++    // the totals, like a supermarket bill. The headings already state each
++    // item's rate, so the GST% column goes and its width joins the name column.
++    final slabs = showTax && gst && settings.showTaxSummary;
++    final showGstCol = p.gstCols > 0 && !slabs;
+     final dataCols =
+         p.nameCols + p.qtyCols + p.priceCols + p.gstCols + p.totalCols;
+     double fr(int cols) => cols / dataCols;
+@@ -905,7 +911,7 @@ class PrinterService {
+         ReceiptRow.cols([
+           ReceiptCell(n,
+               align: heading ? TextAlign.center : TextAlign.left,
+-              widthFraction: fr(p.nameCols)),
++              widthFraction: fr(p.nameCols + (showGstCol ? 0 : p.gstCols))),
+           ReceiptCell(q, align: TextAlign.center, widthFraction: fr(p.qtyCols)),
+           ReceiptCell(pr,
+               align: heading ? TextAlign.center : TextAlign.right,
+@@ -929,8 +935,32 @@ class PrinterService {
+         heading: true));
+     rows.add(ReceiptRow.rule());
+ 
+-    for (var i = 0; i < bill.items.length; i++) {
+-      final item = bill.items[i];
++    // Slab grouping (see [slabs]). List.sort is stable, so items keep their
++    // billed order within a slab.
++    final items = slabs
++        ? (List.of(bill.items)
++          ..sort((a, b) => (a.taxRate ?? 0).compareTo(b.taxRate ?? 0)))
++        : bill.items;
++    double? slabRate;
++    var slabNo = 0;
++    // Rate → its heading's number, for the GST Breakup's index column.
++    final slabNoOf = <double, int>{};
++    for (var i = 0; i < items.length; i++) {
++      final item = items[i];
++      final rate = item.taxRate ?? 0;
++      if (slabs && rate != slabRate) {
++        slabRate = rate;
++        slabNoOf[rate] = ++slabNo;
++        final half = _pct(rate / 2);
++        rows.add(ReceiptRow.cols([
++          ReceiptCell(
++              rate > 0
++                  ? '$slabNo) CGST @ $half%, SGST @ $half%'
++                  : '$slabNo) GST @ 0%',
++              widthFraction: 1.0),
++        ], size: sizeTotal, bold: true));
++        rows.add(ReceiptRow.rule(light: true));
++      }
+       final line = settings.line(
+           item,
+           item.quantity % 1 == 0
+@@ -949,7 +979,7 @@ class PrinterService {
+       // Separator between items, so each line item reads as its own row of the
+       // table. The last item is skipped — the rule that closes the table below
+       // already provides it, and emitting both would double the line.
+-      if (i < bill.items.length - 1) {
++      if (i < items.length - 1) {
+         rows.add(ReceiptRow.rule(light: true));
+       }
+     }
+@@ -999,6 +1029,45 @@ class PrinterService {
+       rows.add(total(label, value, bold: bold));
+     }
+     rows.add(ReceiptRow.rule());
++    if (slabs) {
++      // Same split as the CGST/SGST totals above (and the PDF / card receipt),
++      // so the table's paise add back to them exactly.
++      final s = gstSplitByRate(bill);
++      String h(String? l, String d) => (l ?? d).replaceAll(':', '').trim();
++      // First column: the slab heading's number, so "2" here is "2) CGST @ …"
++      // above.
++      ReceiptRow gstRow(String n, String r, String t, String c, String g,
++              {bool bold = false}) =>
++          ReceiptRow.cols([
++            ReceiptCell(n, align: TextAlign.center, widthFraction: 0.08),
++            ReceiptCell(r, align: TextAlign.center, widthFraction: 0.16),
++            ReceiptCell(t, align: TextAlign.right, widthFraction: 0.28),
++            ReceiptCell(c, align: TextAlign.right, widthFraction: 0.24),
++            ReceiptCell(g, align: TextAlign.right, widthFraction: 0.24),
++          ], size: sizeTotal, bold: bold, spread: true);
++      rows.add(ReceiptRow.center(labels?.gstBreakup ?? 'GST Breakup',
++          size: sizeTotal, bold: true));
++      rows.add(ReceiptRow.rule());
++      rows.add(gstRow('#', labels?.colGst ?? 'GST%',
++          labels?.colTaxable ?? 'Taxable',
++          h(labels?.cgst, 'CGST'), h(labels?.sgst, 'SGST'),
++          bold: true));
++      rows.add(ReceiptRow.rule());
++      for (final g in s.groups) {
++        rows.add(gstRow('${slabNoOf[g.data] ?? ''}', _pct(g.data),
++            g.taxable.toStringAsFixed(2),
++            g.cgst.toStringAsFixed(2), g.sgst.toStringAsFixed(2)));
++      }
++      rows.add(ReceiptRow.rule(light: true));
++      rows.add(gstRow(
++          '',
++          h(labels?.total, 'Total'),
++          s.groups.fold<double>(0, (a, g) => a + g.taxable).toStringAsFixed(2),
++          s.cgst.toStringAsFixed(2),
++          s.sgst.toStringAsFixed(2),
++          bold: true));
++      rows.add(ReceiptRow.rule());
++    }
+     // Billing Setup: the owner's terms note and bank details, when set.
+     final shopNote = settings.noteText;
+     if (shopNote.isNotEmpty) {
+@@ -1041,6 +1110,12 @@ class PrinterService {
+     return rows;
+   }
+ 
++  @visibleForTesting
++  List<ReceiptRow> receiptRowsForTest(Bill bill,
++          {int paperDots = 576, BillSettings settings = const BillSettings()}) =>
++      _buildReceiptRows(bill, _profileForDots(paperDots),
++          businessGstin: '27ABCDE1234F1Z5', settings: settings);
++
+   /// Shop header shared by every receipt — order: name, address, phone, GSTIN,
+   /// FSSAI, then a rule. Only the name is always shown; every other line
+   /// prints only when available.
+@@ -2056,6 +2131,10 @@ class PrinterService {
+     return (s.cgst.toStringAsFixed(2), s.sgst.toStringAsFixed(2));
+   }
+ 
++  /// A rate without trailing zeros: 2.5, 9, 0.125.
++  static String _pct(double r) =>
++      r.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
++
+   /// The per-item GST% cell, e.g. "5.00". Empty when GST is off or the item
+   /// carries no tax rate, so the column simply stays blank on that row rather
+   /// than printing a misleading 0.
+diff --git a/frontend/lib/services/receipt_labels.dart b/frontend/lib/services/receipt_labels.dart
+index 18d27f66..d190833f 100644
+--- a/frontend/lib/services/receipt_labels.dart
++++ b/frontend/lib/services/receipt_labels.dart
+@@ -62,6 +62,9 @@ class ReceiptLabels {
+   final String poweredBy;
+   // Title on a printed quotation (Bill.status 'quotation').
+   final String quotation;
++  // GST Breakup table under the totals (Billing Setup's Tax summary).
++  final String gstBreakup;
++  final String colTaxable;
+ 
+   const ReceiptLabels({
+     required this.languageCode,
+@@ -109,6 +112,8 @@ class ReceiptLabels {
+     this.totalReceived = 'TOTAL RECEIVED',
+     this.poweredBy = 'Powered by Vengurla Tech ♥',
+     this.quotation = 'QUOTATION',
++    this.gstBreakup = 'GST Breakup',
++    this.colTaxable = 'Taxable',
+   });
+ 
+   factory ReceiptLabels.from(AppLocalizations l10n, String languageCode) =>
+diff --git a/frontend/lib/services/raster_lab.dart b/frontend/lib/services/raster_lab.dart
+index 2d6f376a..c3c747ef 100644
+--- a/frontend/lib/services/raster_lab.dart
++++ b/frontend/lib/services/raster_lab.dart
+@@ -444,8 +444,9 @@ class RasterLab {
+       if (r.isRule || r.isCenter || !r.verticalRules) continue;
+       final n = r.cells.length;
+       if (n < 2) continue;
+-      final list = need.putIfAbsent(n, () => List<double>.filled(n, 0.0));
+-      for (var i = 1; i < n; i++) {
++      final list =
++          need.putIfAbsent(r.fitKey, () => List<double>.filled(n, 0.0));
++      for (var i = r.spread ? 0 : 1; i < n; i++) {
+         final c = r.cells[i];
+         if (c.text.isEmpty) continue;
+         // Lay out unconstrained to get the single-line width of the text.
+@@ -459,8 +460,24 @@ class RasterLab {
+     var fits = true;
+     final fitted = <int, List<double>>{};
+     for (final e in need.entries) {
+-      final n = e.key;
++      final n = e.value.length;
+       final w = List<double>.filled(n, 0.0);
++      if (e.key < 0) {
++        // spread: every column content-sized, then all scaled to fill the
++        // width (or shrunk to it — values may then wrap).
++        for (var i = 0; i < n; i++) {
++          w[i] = e.value[i].ceilToDouble() +
++              _cellPadX * 2 * ss +
++              _cellSlackX * ss;
++        }
++        final sum = w.fold<double>(0, (a, b) => a + b);
++        if (sum > contentW) fits = false;
++        for (var i = 0; i < n; i++) {
++          w[i] *= contentW / sum;
++        }
++        fitted[e.key] = w;
++        continue;
++      }
+       double sum = 0;
+       for (var i = 1; i < n; i++) {
+         w[i] = e.value[i].ceilToDouble() +
+@@ -483,7 +500,7 @@ class RasterLab {
+         }
+       }
+       w[0] = contentW - sum;
+-      fitted[n] = w;
++      fitted[e.key] = w;
+     }
+     return (widths: fitted, fits: fits);
+   }
+@@ -605,7 +622,7 @@ class RasterLab {
+       } else {
+         // Multi-column: content-fitted pixel widths for ruled rows, otherwise
+         // each cell gets widthFraction*contentW.
+-        final widths = (r.verticalRules ? fitted[r.cells.length] : null) ??
++        final widths = (r.verticalRules ? fitted[r.fitKey] : null) ??
+             [for (final c in r.cells) contentW * c.widthFraction];
+         final ps = <ui.Paragraph>[];
+         double maxH = 0;
+@@ -1183,6 +1200,11 @@ class ReceiptRow {
+   /// Opt-in so only the item table gets them — the header, bill-info and
+   /// totals rows share the same [ReceiptRow.cols] plumbing but must stay clean.
+   final bool verticalRules;
++
++  /// Ruled row whose columns are ALL content-sized, with the leftover width
++  /// shared in proportion — for a table with no name column to absorb it (the
++  /// GST Breakup). Fitted separately from same-width plain ruled tables.
++  final bool spread;
+   const ReceiptRow._(this.cells,
+       {this.size = 24,
+       this.bold = false,
+@@ -1190,6 +1212,7 @@ class ReceiptRow {
+       this.isCenter = false,
+       this.isRule = false,
+       this.verticalRules = false,
++      this.spread = false,
+       this.light = false,
+       this.image,
+       this.qr = false});
+@@ -1216,9 +1239,18 @@ class ReceiptRow {
+       ReceiptRow._(const [], isRule: true, bold: bold, light: light);
+ 
+   factory ReceiptRow.cols(List<ReceiptCell> cells,
+-          {double size = 24, bool bold = false, bool verticalRules = false}) =>
++          {double size = 24,
++          bool bold = false,
++          bool verticalRules = false,
++          bool spread = false}) =>
+       ReceiptRow._(cells,
+-          size: size, bold: bold, verticalRules: verticalRules);
++          size: size,
++          bold: bold,
++          verticalRules: verticalRules || spread,
++          spread: spread);
++
++  /// Key of this row's table in [RasterLab._fitRuledColumns]' result.
++  int get fitKey => spread ? -cells.length : cells.length;
+ }
+ 
+ /// Measured multi-column row (internal to _renderRows).
+diff --git a/frontend/test/receipt_gst_breakup_test.dart b/frontend/test/receipt_gst_breakup_test.dart
+new file mode 100644
+index 00000000..b9560b4c
+--- /dev/null
++++ b/frontend/test/receipt_gst_breakup_test.dart
+@@ -0,0 +1,63 @@
++import 'package:flutter_test/flutter_test.dart';
++import 'package:Vittam/models/models.dart';
++import 'package:Vittam/services/bill_settings.dart';
++import 'package:Vittam/services/printer_service_native.dart';
++
++BillItem _item(String id, double price, double? rate) => BillItem(
++      id: id,
++      billId: 'b1',
++      itemName: 'Item $id',
++      quantity: 1,
++      unitPrice: price,
++      taxRate: rate,
++      lineTotal: price * (1 + (rate ?? 0) / 100),
++    );
++
++// 100 @18% (tax 18) + 50 @0% + 200 @5% (tax 10), billed out of slab order.
++final _bill = Bill(
++  id: 'b1',
++  businessId: 'biz1',
++  billNumber: 'INV-1',
++  subtotal: 350,
++  taxAmount: 28,
++  discountAmount: 0,
++  total: 378,
++  paymentMode: 'cash',
++  status: 'finalized',
++  createdByUserId: 'u1',
++  createdAt: DateTime(2026, 12, 3),
++  items: [_item('a', 100, 18), _item('b', 50, 0), _item('c', 200, 5)],
++);
++
++List<String> _texts(BillSettings s, {int dots = 576}) => [
++      for (final r in PrinterService.instance
++          .receiptRowsForTest(_bill, paperDots: dots, settings: s))
++        r.cells.map((c) => c.text).join('|'),
++    ];
++
++void main() {
++  test('Tax summary on: items grouped by slab, breakup adds up', () {
++    for (final dots in [384, 576]) {
++      final t = _texts(const BillSettings(), dots: dots);
++      final h1 = t.indexOf('1) GST @ 0%');
++      final h2 = t.indexOf('2) CGST @ 2.5%, SGST @ 2.5%');
++      final h3 = t.indexOf('3) CGST @ 9%, SGST @ 9%');
++      expect([h1, h2, h3].every((i) => i >= 0), true, reason: '$t');
++      expect(h1 < h2 && h2 < h3, true);
++      expect(t[h1 + 2].startsWith('Item b'), true);
++      expect(t[h3 + 2].startsWith('Item a'), true);
++      expect(t, contains('Item|Qty|Price|Total')); // no GST% column
++      expect(t, contains('GST Breakup'));
++      expect(t, contains('2|5|200.00|5.00|5.00'));
++      expect(t, contains('3|18|100.00|9.00|9.00'));
++      expect(t, contains('|Total|300.00|14.00|14.00'));
++    }
++  });
++
++  test('Tax summary off: no slab headings, no breakup', () {
++    final t = _texts(const BillSettings(showTaxSummary: false));
++    expect(t.any((l) => l.contains(') CGST @') || l.contains(') GST @')), false);
++    expect(t, isNot(contains('GST Breakup')));
++    expect(t, contains('Item|Qty|Price|GST%|Total'));
++  });
++}

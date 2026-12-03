@@ -122,7 +122,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!validateAndScroll(_formKey)) return;
 
     final l10n = context.l10n;
     setState(() => _saving = true);

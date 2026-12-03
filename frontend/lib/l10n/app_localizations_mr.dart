@@ -1345,6 +1345,12 @@ class AppLocalizationsMr extends AppLocalizations {
   String get receiptTax => 'कर:';
 
   @override
+  String get receiptGstBreakup => 'GST तपशील';
+
+  @override
+  String get receiptColTaxable => 'करपात्र';
+
+  @override
   String get receiptCgst => 'CGST:';
 
   @override
@@ -4786,4 +4792,114 @@ class AppLocalizationsMr extends AppLocalizations {
   String returnUndoConfirm(String number) {
     return 'क्रेडिट नोट $number रद्द करायची? माल पुन्हा स्टॉकमधून कमी होईल.';
   }
+
+  @override
+  String get printersTitle => 'प्रिंटर';
+
+  @override
+  String get printersBillPrinter => 'बिल प्रिंटर';
+
+  @override
+  String get printersKitchenPrinter => 'किचन प्रिंटर';
+
+  @override
+  String get printersChange => 'बदला';
+
+  @override
+  String get printersConnect => 'प्रिंटर जोडा';
+
+  @override
+  String get printersNoPrinter => 'प्रिंटर जोडलेला नाही';
+
+  @override
+  String get printersNoPrinterHint =>
+      'प्रिंटर निवडण्यासाठी \"प्रिंटर जोडा\" दाबा.';
+
+  @override
+  String printersKitchenFallback(String name) {
+    return 'तिकिटे बिल प्रिंटरवर ($name) छापली जातील';
+  }
+
+  @override
+  String printersInch(String n) {
+    return '$n इंच';
+  }
+
+  @override
+  String get printersPdfInvoice => 'PDF बिल';
+
+  @override
+  String get printersAddAnother => 'आणखी प्रिंटर जोडा';
+
+  @override
+  String get printersHelp =>
+      'मदत हवी? ब्लूटूथ चालू आहे आणि प्रिंटर फोन सेटिंग्जमध्ये जोडलेला आहे याची खात्री करा.';
+
+  @override
+  String get printersConnectSubtitle =>
+      'तुमचा प्रिंटर कसा जोडला जातो ते निवडा.';
+
+  @override
+  String get printersBluetooth => 'ब्लूटूथ';
+
+  @override
+  String get printersBluetoothHint => 'फोन सेटिंग्जमध्ये जोडलेला';
+
+  @override
+  String get printersWifi => 'वाय-फाय / LAN';
+
+  @override
+  String get printersWifiHint => 'प्रिंटरचा IP पत्ता टाका';
+
+  @override
+  String get printersUsb => 'यूएसबी';
+
+  @override
+  String get printersUsbHint => 'या डिव्हाइसला जोडलेला';
+
+  @override
+  String get printersFoundNearby => 'जवळ सापडलेले';
+
+  @override
+  String get printersRefresh => 'पुन्हा शोधा';
+
+  @override
+  String get printersUse => 'वापरा';
+
+  @override
+  String printersInUseFor(String role) {
+    return '$role साठी वापरात';
+  }
+
+  @override
+  String get printersNoneFound =>
+      'अजून प्रिंटर सापडला नाही. आधी प्रिंटर जोडा, मग \"पुन्हा शोधा\" दाबा.';
+
+  @override
+  String get printersRemove => 'हा प्रिंटर काढा';
+
+  @override
+  String get printersAutoPrint => 'ऑटो-प्रिंट';
+
+  @override
+  String get printersAutoPrintTitle => 'नवीन ऑर्डर आपोआप प्रिंट करा';
+
+  @override
+  String get printersAutoPrintHint => 'ॲप उघडे असताना चालते';
+
+  @override
+  String get printersAutoPrintWarning =>
+      'हे फक्त एका डिव्हाइसवर चालू करा, नाहीतर तिकिटे दोनदा छापली जातील.';
+
+  @override
+  String get printersTicketWidth => 'तिकीट रुंदी';
+
+  @override
+  String get printersRecent => 'आधी वापरलेले';
+
+  @override
+  String get printersAddByIp => 'IP पत्त्याने जोडा';
+
+  @override
+  String get printersAddPrinter => 'प्रिंटर जोडा';
 }

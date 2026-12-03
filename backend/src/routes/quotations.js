@@ -90,7 +90,7 @@ router.post('/', requireAuth, canQuote, async (req, res) => {
     await transaction.begin();
     let row;
     try {
-      // Same COUNT+1 scheme as generateBillNumber (routes/bills.js); the
+      // Same COUNT+1 scheme bills used to have; the
       // UNIQUE (business_id, quotation_number) constraint backs it up.
       const cnt = await transaction.request()
         .input('business_id', sql.UniqueIdentifier, req.user.business_id)

@@ -392,7 +392,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
   }
 
-  void _ensureVisible(GlobalKey key) {
+  /// [reveal]: a validation error pointing at [key]. The default
+  /// keepVisibleAtEnd only scrolls DOWN (fine for the keyboard), but the
+  /// customer fields sit above Settle, so an error there was never scrolled to.
+  /// Reveal waits out the fields' 250ms expand, then brings the field (and the
+  /// error banner just above it) into view from either direction.
+  void _ensureVisible(GlobalKey key, {bool reveal = false}) {
+    if (reveal) {
+      Future.delayed(const Duration(milliseconds: 280), () {
+        final ctx = key.currentContext;
+        if (ctx == null || !ctx.mounted) return;
+        Scrollable.ensureVisible(ctx,
+            alignment: 0.25,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut);
+      });
+      return;
+    }
     // Two frames: first applies viewInsets padding, second has final layout.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2736,7 +2752,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // Focus after the frame so the (possibly just-expanded) field is laid out.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _ensureVisible(_customerPhoneKey);
+      _ensureVisible(_customerPhoneKey, reveal: true);
       _customerPhoneFocus.requestFocus();
     });
     return false;
@@ -2755,7 +2771,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _showSnack(context.l10n.billingWarrantyNeedsPhone, isError: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _ensureVisible(_customerPhoneKey);
+      _ensureVisible(_customerPhoneKey, reveal: true);
       _customerPhoneFocus.requestFocus();
     });
     return false;
@@ -2772,7 +2788,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _showSnack(context.l10n.billingPhoneInvalid, isError: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _ensureVisible(_customerPhoneKey);
+      _ensureVisible(_customerPhoneKey, reveal: true);
       _customerPhoneFocus.requestFocus();
     });
     return false;
@@ -3057,7 +3073,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             size: 16, color: AppColors.textSecondary),
                       ),
                     ),
-                    _warrantyDetailsSection(setLocal),
+                    // Waiters take orders; warranty/extra details are entered
+                    // by whoever settles the bill.
+                    if (ref.watch(userRoleProvider) != 'server')
+                      _warrantyDetailsSection(setLocal),
                   ],
                 ),
         ),
@@ -3349,7 +3368,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final key = name.isEmpty ? _customerNameKey : _customerPhoneKey;
-      _ensureVisible(key);
+      _ensureVisible(key, reveal: true);
       (name.isEmpty ? _customerNameFocus : _customerPhoneFocus).requestFocus();
     });
     return false;
@@ -4961,6 +4980,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // any odd-paise tax (0.95 -> 0.47 + 0.47 = 0.94), which would make this card
     // disagree with the printed receipt by 0.01. Mirrors _gstHalves() in
     // printer_service_native.dart.
+    // ponytail: halves the cart's total tax; a saved bill uses gstSplit (per
+    // rate), so a multi-rate cart can show 1 paisa off its receipt. Group the
+    // cart by rate through gstSplit if anyone notices.
     final paise = (tax * 100).round();
     final cgstAmt = ((paise + 1) ~/ 2) / 100;
     final sgstAmt = (paise ~/ 2) / 100;

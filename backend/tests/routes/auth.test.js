@@ -1,5 +1,13 @@
 const request = require('supertest');
 const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const { publicTokenSecret } = require('../../src/auth');
+
+// A valid "this phone passed the register OTP" proof — /api/register now
+// always requires it (see auth.js). Mirrors what the app sends after /verify-otp.
+const otpToken = (phone) => jwt.sign(
+  { typ: 'otp', verified_phone: phone, purpose: 'register' },
+  publicTokenSecret('otp'), { expiresIn: '15m' });
 
 // ------------------------------------------------------------------
 // Mock the DB module BEFORE requiring the app so every route picks
@@ -65,6 +73,7 @@ describe('POST /api/register', () => {
     pin: '4831',
     inventory_enabled: true,
     has_barcode_scanner: false,
+    verified_token: otpToken('9876543211'),
   };
 
   test('returns 200 on valid registration', async () => {

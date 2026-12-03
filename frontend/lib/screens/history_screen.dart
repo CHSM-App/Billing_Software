@@ -738,6 +738,9 @@ class BillDetailDialog extends StatelessWidget {
         if (bill.status != 'draft')
         TextButton(
           onPressed: () async {
+            // Read before the pop — the dialog's context is gone after it.
+            final gstOn = ProviderScope.containerOf(context, listen: false)
+                .read(gstEnabledProvider);
             Navigator.pop(context);
             final labels = ReceiptLabels.from(
                 l10n, Localizations.localeOf(context).languageCode);
@@ -752,9 +755,9 @@ class BillDetailDialog extends StatelessWidget {
             final String? address = addr.isNotEmpty ? addr : null;
             final String? phone = ph.isNotEmpty ? ph : null;
             final String? fssai = fss.isNotEmpty ? fss : null;
-            // A bill that carries tax is a GST bill; gate GSTIN + the PDF's GST
-            // columns on that (same signal the receipt already used).
-            final billHasGst = bill.taxAmount > 0;
+            // A taxed bill reprints as a GST bill only while GST Invoices is
+            // on — turned off, it's a plain receipt (no GSTIN, no CGST/SGST).
+            final billHasGst = gstOn && bill.taxAmount > 0;
             String? gstin;
             if (billHasGst) {
               final g = profile['gst_number'] ?? '';

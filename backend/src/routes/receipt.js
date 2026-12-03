@@ -6,6 +6,7 @@ const { stripBillPrefix } = require('../billNumber');
 const billSettings = require('../billSettings');
 const { attachCreditInfo, CREDIT_PART } = require('../creditPayments');
 const { renderInvoice, DOWNLOAD_ONCLICK, DOWNLOAD_FALLBACK, PDF_LINK } = require('../invoiceHtml');
+const { gstSplit } = require('../vendorBillMath');
 const { BILL_ITEMS_JOIN, BILL_ITEMS_ORDER } = require('../billItemsOrder');
 const { pdfLimiter } = require('../middleware/rateLimiter');
 const { execFile } = require('child_process');
@@ -180,7 +181,8 @@ router.get('/s/:token', async (req, res) => {
         SELECT s.id, s.customer_name, s.customer_phone, s.mode, s.total, s.created_at,
                bs.name AS shop_name, bs.address, bs.phone AS shop_phone,
                bs.email AS shop_email, bs.city, bs.state, bs.pincode,
-               bs.gst_number, bs.fssai_number, bs.logo_url, bs.print_logo, bs.bill_footer_note
+               bs.gst_number, bs.gst_enabled, bs.bill_settings,
+               bs.fssai_number, bs.logo_url, bs.print_logo, bs.bill_footer_note
         FROM credit_settlements s
         JOIN businesses bs ON bs.id = s.business_id
         WHERE s.receipt_token = @token
@@ -244,7 +246,7 @@ router.get('/s/:token', async (req, res) => {
     <div class="shop-sub">
       ${addressLine ? addressLine + '<br/>' : ''}
       ${s.shop_phone ? 'Tel: ' + esc(s.shop_phone) : ''}
-      ${s.gst_number ? '<br/>GSTIN: ' + esc(s.gst_number) : ''}
+      ${s.gst_enabled && billSettings.parse(s.bill_settings).show_gstin && s.gst_number ? '<br/>GSTIN: ' + esc(s.gst_number) : ''}
       ${s.fssai_number ? '<br/>FSSAI: ' + esc(s.fssai_number) : ''}
     </div>
   </div>
@@ -390,15 +392,6 @@ router.get('/:token', async (req, res) => {
       `)).recordset;
 
     const fmt = (n) => Number(n).toFixed(2);
-    // Split a tax figure into the CGST/SGST halves that RENDER, giving the odd
-    // paisa to CGST so the two always add back to exactly the original. Naively
-    // printing (tax / 2) twice loses or gains a paisa on any odd-paise tax
-    // (0.95 -> 0.47 + 0.47 = 0.94), which makes the receipt's Subtotal + CGST +
-    // SGST disagree with its Grand Total by 0.01.
-    const gstHalves = (tax) => {
-      const paise = Math.round(Number(tax) * 100);
-      return [((paise + 1) >> 1) / 100, (paise >> 1) / 100];
-    };
     const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     // The sale date — a held order is dated when it was settled.
     const date = new Date(bill.finalized_at || bill.created_at).toLocaleString('en-IN', {
@@ -450,7 +443,7 @@ router.get('/:token', async (req, res) => {
         ? (Number(bill.subtotal) - Number(bill.discount_amount || 0)) / Number(bill.subtotal)
         : 1;
     const gstByRate = {};
-    if (gstEnabled && cfg.show_tax_summary) {
+    if (gstEnabled) {
       for (const i of items) {
         const rate = i.tax_rate != null ? Number(i.tax_rate) : 0;
         if (rate <= 0) continue;
@@ -461,16 +454,19 @@ router.get('/:token', async (req, res) => {
         g.tax += lineTax * discountRatio;
       }
     }
-    const gstSummaryRows = Object.keys(gstByRate)
-      .map(Number)
-      .sort((a, b) => a - b)
-      .map((rate) => {
-        const g = gstByRate[rate];
-        const half = rate / 2;
+    // One split for the summary rows AND the CGST/SGST totals, so the two can't
+    // disagree by a paisa (see gstSplit).
+    const gst = gstSplit(
+      Object.keys(gstByRate).map(Number).sort((a, b) => a - b)
+        .map((rate) => ({ rate, ...gstByRate[rate] })),
+      bill.tax_amount);
+    const gstSummaryRows = !cfg.show_tax_summary ? '' : gst.groups
+      .map((g) => {
+        const half = g.rate / 2;
         return `<tr>
           <td>${fmt(g.taxable)}</td>
-          <td class="r">${half}% &nbsp;&#8377;${fmt(g.tax / 2)}</td>
-          <td class="r">${half}% &nbsp;&#8377;${fmt(g.tax / 2)}</td>
+          <td class="r">${half}% &nbsp;&#8377;${fmt(g.cgst)}</td>
+          <td class="r">${half}% &nbsp;&#8377;${fmt(g.sgst)}</td>
         </tr>`;
       }).join('');
 
@@ -539,7 +535,7 @@ router.get('/:token', async (req, res) => {
       ${shopPhone ? 'Tel: ' + esc(shopPhone).replace(/\n/g, '<br/>') : ''}
       ${shopPhone && bill.shop_email ? '&nbsp;&nbsp;|&nbsp;&nbsp;' : ''}
       ${bill.shop_email ? '<a href="mailto:' + esc(bill.shop_email) + '">' + esc(bill.shop_email) + '</a>' : ''}
-      ${cfg.show_gstin && bill.gst_number ? '<br/>GSTIN: ' + esc(bill.gst_number) : ''}
+      ${bill.gst_enabled && cfg.show_gstin && bill.gst_number ? '<br/>GSTIN: ' + esc(bill.gst_number) : ''}
       ${cfg.show_fssai && bill.fssai_number ? '<br/>FSSAI: ' + esc(bill.fssai_number) : ''}
     </div>
   </div>
@@ -612,11 +608,11 @@ router.get('/:token', async (req, res) => {
     </div>
     ${gstEnabled ? `<div class="t-row">
       <span>CGST</span>
-      <span>&#8377;${fmt(gstHalves(bill.tax_amount)[0])}</span>
+      <span>&#8377;${fmt(gst.cgst)}</span>
     </div>
     <div class="t-row">
       <span>SGST</span>
-      <span>&#8377;${fmt(gstHalves(bill.tax_amount)[1])}</span>
+      <span>&#8377;${fmt(gst.sgst)}</span>
     </div>` : ''}
     ${Number(bill.discount_amount) > 0 ? `<div class="t-row">
       <span>Discount</span>

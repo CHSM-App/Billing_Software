@@ -2452,7 +2452,7 @@ class _ItemFormDialogState extends State<_ItemFormDialog> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!validateAndScroll(_formKey)) return;
 
     // A blank barcode is sent as null: the server saves the generated code
     // (fillMissingBarcode in routes/items.js), the same one the print dialog

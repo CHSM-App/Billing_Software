@@ -31,6 +31,7 @@ const { validateNumber, validateText } = require('../validate');
 const { forgetCustomersAccess } = require('../customers');
 const authState = require('../authState');
 const { MAX_UNIT_LEN } = require('./items');
+const { register } = require('./auth');
 const { adminLoginLimiter } = require('../middleware/rateLimiter');
 const { MONTH_START_UTC_SQL, scanConfig } = require('../purchaseScan');
 
@@ -575,6 +576,13 @@ function parseImportRows(rows) {
   }
   return { items, errors };
 }
+
+// POST /admin/api/accounts — create a business + owner without OTP.
+// Same body and rules as POST /api/register (routes/auth.js).
+router.post('/api/accounts', requireAdmin, (req, res, next) => {
+  logger.info({ admin: req.admin.sub, owner_phone: req.body?.owner_phone }, 'admin account create');
+  next();
+}, register);
 
 // POST /admin/api/businesses/:id/items/import — { rows: [...] }
 // All-or-nothing: any error → 400 with the full error list, nothing inserted.

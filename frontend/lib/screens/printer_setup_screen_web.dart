@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 class PrinterSetupScreen extends StatelessWidget {
-  const PrinterSetupScreen({super.key});
+  const PrinterSetupScreen({super.key, this.showKitchen = false});
+
+  final bool showKitchen;
 
   @override
   Widget build(BuildContext context) {

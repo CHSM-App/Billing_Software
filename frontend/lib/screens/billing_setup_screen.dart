@@ -121,11 +121,27 @@ class _BillingSetupScreenState extends ConsumerState<BillingSetupScreen> {
   }
   
 
+  // Fields that can fail validation, so Save can scroll to the first bad one
+  // (errors show via errorText, which a Form-based helper can't see).
+  final _altPhoneKey = GlobalKey();
+  final _upiKey = GlobalKey();
+  final _bankKeys = {for (final k in BillSettings.bankKeys) k: GlobalKey()};
+
+  void _reveal(GlobalKey key) {
+    final ctx = key.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(ctx,
+        alignment: 0.2,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut);
+  }
+
   Future<void> _save() async {
     final s = _s!;
     final l10n = context.l10n;
     if (_altPhoneError != null || _upiError != null) {
       setState(() {});
+      _reveal(_altPhoneError != null ? _altPhoneKey : _upiKey);
       return;
     }
     if (s.showBank &&
@@ -133,6 +149,10 @@ class _BillingSetupScreenState extends ConsumerState<BillingSetupScreen> {
             _bankError('account_no') != null ||
             _bankError('ifsc') != null)) {
       setState(() {}); // surface the field errors
+      _reveal(_bankKeys[_bank['account_no']!.text.trim().isEmpty ||
+              _bankError('account_no') != null
+          ? 'account_no'
+          : 'ifsc']!);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(l10n.billSetupBankIncomplete),
           backgroundColor: AppColors.error));
@@ -269,6 +289,7 @@ class _BillingSetupScreenState extends ConsumerState<BillingSetupScreen> {
                     Expanded(
                       flex: 3,
                       child: AppTextField(
+                        key: _altPhoneKey,
                         label: l10n.billSetupAltPhone,
                         controller: _altPhone,
                         keyboardType: TextInputType.phone,
@@ -359,6 +380,7 @@ class _BillingSetupScreenState extends ConsumerState<BillingSetupScreen> {
                 padding: const EdgeInsets.fromLTRB(AppSpacing.space16, 0,
                     AppSpacing.space16, AppSpacing.space12),
                 child: AppTextField(
+                  key: _upiKey,
                   label: l10n.storeUpiId,
                   hint: 'shopname@okhdfcbank',
                   controller: _upiId,
@@ -385,6 +407,7 @@ class _BillingSetupScreenState extends ConsumerState<BillingSetupScreen> {
                     ('note', l10n.billSetupBankNote),
                   ]) ...[
                     AppTextField(
+                      key: _bankKeys[k],
                       label: label,
                       controller: _bank[k]!,
                       keyboardType:

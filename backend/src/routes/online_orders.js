@@ -26,6 +26,7 @@ const { serializeCharges } = require('../charges');
 const { taxOnLines, netOfLines } = require('../menuPricing');
 const audit = require('../audit');
 const { upsertCustomer } = require('../customers');
+const { nextBillNumber } = require('../billNumber');
 
 const router = express.Router();
 
@@ -163,14 +164,7 @@ router.post('/:id/accept', requireAuth, canDecide, async (req, res) => {
     }
 
     // Bill number: INV-#### using the same scheme as the POS.
-    const numRes = await transaction.request()
-      .input('business_id', sql.UniqueIdentifier, req.user.business_id)
-      .query(`
-        SELECT (SELECT COUNT(*) FROM bills WHERE business_id = @business_id) AS cnt,
-               (SELECT bill_prefix FROM businesses WHERE id = @business_id) AS bill_prefix
-      `);
-    const prefix = (numRes.recordset[0].bill_prefix || 'INV').trim() || 'INV';
-    const billNumber = `${prefix}-` + String(numRes.recordset[0].cnt + 1).padStart(4, '0');
+    const billNumber = await nextBillNumber(transaction, req.user.business_id);
 
     // Delivery rides the existing additional-charges model (migration 035):
     // it is folded into total but is NOT part of the taxable base.

@@ -144,6 +144,27 @@ describe('POST /api/warranties', () => {
   });
 });
 
+describe('PUT /api/warranties/:id', () => {
+  const update = (body, auth = owner()) =>
+    request(app).put(`/api/warranties/${WARRANTY_ID}`).set(auth).send(body);
+
+  test('a cashier cannot edit — owner only', async () => {
+    const res = await update({ notes: 'x' }, cashier());
+    expect(res.status).toBe(403);
+  });
+
+  test('purchase_date is ignored; a new period recomputes expiry from the stored date', async () => {
+    mockRequest.query
+      .mockResolvedValueOnce({ recordset: [{ purchase_date: new Date('2026-01-31'), warranty_months: 12 }] })
+      .mockResolvedValueOnce({ recordset: [{ id: WARRANTY_ID }] });
+    const res = await update({ purchase_date: '2025-06-01', warranty_months: 1 });
+    expect(res.status).toBe(200);
+    const sql = mockRequest.query.mock.calls[1][0];
+    expect(sql).not.toMatch(/purchase_date = @purchase_date/);
+    expect(mockRequest.inputs.expiry_date.toISOString().slice(0, 10)).toBe('2026-02-28');
+  });
+});
+
 describe('DELETE /api/warranties/:id', () => {
   test('owner can delete', async () => {
     mockRequest.rowsAffected = [1];

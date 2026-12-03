@@ -192,7 +192,7 @@ async function attachPayments(bills) {
   for (const b of split) b.payments = byBill[String(b.id).toLowerCase()] || [];
   return bills;
 }
-const { stripBillPrefix } = require('../billNumber');
+const { stripBillPrefix, nextBillNumber } = require('../billNumber');
 const { parseAdditionalCharges, serializeCharges, attachCharges } = require('../charges');
 const {
   round2, parseCollections, checkCollections, pourIntoModes, recordCreditPayments,
@@ -721,18 +721,6 @@ function collectLowStock(lineItems, itemMap, variantMap, requested) {
 }
 
 // Generate bill number: INV-0001, INV-0002, ...
-async function generateBillNumber(transaction, businessId) {
-  const result = await transaction.request()
-    .input('business_id', sql.UniqueIdentifier, businessId)
-    .query(`
-      SELECT (SELECT COUNT(*) FROM bills WHERE business_id = @business_id) AS cnt,
-             (SELECT bill_prefix FROM businesses WHERE id = @business_id) AS bill_prefix
-    `);
-  const next = result.recordset[0].cnt + 1;
-  const prefix = (result.recordset[0].bill_prefix || 'INV').trim() || 'INV';
-  return `${prefix}-` + String(next).padStart(4, '0');
-}
-
 // Fetch full bill with line items
 async function fetchBill(billId, businessId) {
   const billResult = await pool.request()
@@ -1081,7 +1069,7 @@ router.post('/', requireAuth, async (req, res) => {
       // the server (no client number) get a fresh server sequence.
       const billNumber = (bill_number && bill_number.trim())
         ? bill_number.trim()
-        : await generateBillNumber(transaction, req.user.business_id);
+        : await nextBillNumber(transaction, req.user.business_id);
       const receiptToken = generateReceiptToken();
 
       // Insert bill

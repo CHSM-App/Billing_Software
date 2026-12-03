@@ -9,7 +9,7 @@ import 'models/models.dart' show ChargeSuggestion;
 import 'providers/connectivity_provider.dart';
 
 // const String baseUrl = 'https://vittam.vengurlatech.com/api';
-const String baseUrl = 'https://bridges-associated-spring-cooling.trycloudflare.com/api';
+const String baseUrl = 'https://union-arabic-blessed-perception.trycloudflare.com/api';
 
 const String _genericApiErrorMessage = 'Something went wrong';
 
@@ -484,7 +484,7 @@ Future<Map<String, dynamic>> register({
       if (fssaiNumber != null && fssaiNumber.isNotEmpty)
         'fssai_number': fssaiNumber,
       // Proof from /verify-otp that this owner phone passed the OTP; the
-      // server requires it once REQUIRE_REGISTER_OTP is switched on.
+      // server always requires it for a non-admin sign-up.
       if (verifiedToken != null) 'verified_token': verifiedToken,
       // The sign-up consent box was ticked. The server records
       // its own current terms version against it.

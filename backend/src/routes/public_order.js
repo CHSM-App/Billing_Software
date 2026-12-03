@@ -37,6 +37,7 @@ const { broadcast } = require('../realtime');
 const { sendOtp, verifyOtp, normalisePhone } = require('../whatsapp');
 const { cleanLines, priceLines } = require('../menuPricing');
 const { upsertCustomer } = require('../customers');
+const { nextBillNumber } = require('../billNumber');
 const { publicTokenSecret } = require('../auth');
 const { sendTableOrderNotification, sendKitchenNotification } = require('../fcm');
 const { otpSendLimiter, otpPhoneDailyLimiter, otpVerifyLimiter, publicPageLimiter: orderLimiter } = require('../middleware/rateLimiter');
@@ -433,14 +434,7 @@ router.post('/:qrToken', orderLimiter, async (req, res) => {
       const ownerId = ownerRes.recordset[0].id;
 
       // Bill number: INV-#### using the same scheme as the POS.
-      const numRes = await transaction.request()
-        .input('business_id', sql.UniqueIdentifier, table.business_id)
-        .query(`
-          SELECT (SELECT COUNT(*) FROM bills WHERE business_id = @business_id) AS cnt,
-                 (SELECT bill_prefix FROM businesses WHERE id = @business_id) AS bill_prefix
-        `);
-      const prefix = (numRes.recordset[0].bill_prefix || 'INV').trim() || 'INV';
-      const billNumber = `${prefix}-` + String(numRes.recordset[0].cnt + 1).padStart(4, '0');
+      const billNumber = await nextBillNumber(transaction, table.business_id);
 
       const createRes = await transaction.request()
         .input('business_id', sql.UniqueIdentifier, table.business_id)

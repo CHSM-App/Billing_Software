@@ -9,7 +9,8 @@ import 'dart:typed_data' show Uint8List;
 import 'dart:ui' show TextAlign;
 import 'dart:ui' as ui show Image;
 import 'package:ffi/ffi.dart' show using, StringUtf16Pointer;
-import 'package:flutter/foundation.dart' show kIsWeb, ValueNotifier;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, ValueNotifier, visibleForTesting;
 import 'package:win32/win32.dart' as win
     show OpenPrinter, StartDocPrinter, WritePrinter, EndDocPrinter,
         ClosePrinter, DOC_INFO_1;
@@ -36,6 +37,7 @@ import 'receipt_labels.dart';
 import 'bill_settings.dart';
 import 'kitchen_ticket.dart';
 import 'raster_lab.dart';
+import 'gst_split.dart';
 import 'barcode_image.dart';
 import 'table_qr_image.dart';
 import 'package:barcode/barcode.dart' show BarcodeQRCorrectionLevel;
@@ -735,7 +737,7 @@ class PrinterService {
         // Intra-state split: CGST and SGST are each half the total tax.
         // Only the amount is printed — the percentage is deliberately omitted
         // (the per-item GST% column already shows the rate).
-        final (cgst, sgst) = _gstHalves(bill.taxAmount);
+        final (cgst, sgst) = _gstHalves(bill);
         lines.add(_twoCol(p, labels?.cgst ?? 'CGST:', 'Rs.$cgst'));
         lines.add(_twoCol(p, labels?.sgst ?? 'SGST:', 'Rs.$sgst'));
       } else {
@@ -892,7 +894,12 @@ class PrinterService {
     // amount like "1100.00" never wraps inside its cell. The separators consume
     // no fraction of their own (they are drawn ON the boundaries), so the
     // character counts are scaled by the data columns only.
-    final showGstCol = p.gstCols > 0;
+    // Billing Setup's Tax summary on a GST bill: items grouped under slab
+    // headings ("2) CGST @ 2.5%, SGST @ 2.5%") and a GST Breakup table after
+    // the totals, like a supermarket bill. The headings already state each
+    // item's rate, so the GST% column goes and its width joins the name column.
+    final slabs = showTax && gst && settings.showTaxSummary;
+    final showGstCol = p.gstCols > 0 && !slabs;
     final dataCols =
         p.nameCols + p.qtyCols + p.priceCols + p.gstCols + p.totalCols;
     double fr(int cols) => cols / dataCols;
@@ -904,7 +911,7 @@ class PrinterService {
         ReceiptRow.cols([
           ReceiptCell(n,
               align: heading ? TextAlign.center : TextAlign.left,
-              widthFraction: fr(p.nameCols)),
+              widthFraction: fr(p.nameCols + (showGstCol ? 0 : p.gstCols))),
           ReceiptCell(q, align: TextAlign.center, widthFraction: fr(p.qtyCols)),
           ReceiptCell(pr,
               align: heading ? TextAlign.center : TextAlign.right,
@@ -928,8 +935,32 @@ class PrinterService {
         heading: true));
     rows.add(ReceiptRow.rule());
 
-    for (var i = 0; i < bill.items.length; i++) {
-      final item = bill.items[i];
+    // Slab grouping (see [slabs]). List.sort is stable, so items keep their
+    // billed order within a slab.
+    final items = slabs
+        ? (List.of(bill.items)
+          ..sort((a, b) => (a.taxRate ?? 0).compareTo(b.taxRate ?? 0)))
+        : bill.items;
+    double? slabRate;
+    var slabNo = 0;
+    // Rate → its heading's number, for the GST Breakup's index column.
+    final slabNoOf = <double, int>{};
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      final rate = item.taxRate ?? 0;
+      if (slabs && rate != slabRate) {
+        slabRate = rate;
+        slabNoOf[rate] = ++slabNo;
+        final half = _pct(rate / 2);
+        rows.add(ReceiptRow.cols([
+          ReceiptCell(
+              rate > 0
+                  ? '$slabNo) CGST @ $half%, SGST @ $half%'
+                  : '$slabNo) GST @ 0%',
+              widthFraction: 1.0),
+        ], size: sizeTotal, bold: true));
+        rows.add(ReceiptRow.rule(light: true));
+      }
       final line = settings.line(
           item,
           item.quantity % 1 == 0
@@ -948,7 +979,7 @@ class PrinterService {
       // Separator between items, so each line item reads as its own row of the
       // table. The last item is skipped — the rule that closes the table below
       // already provides it, and emitting both would double the line.
-      if (i < bill.items.length - 1) {
+      if (i < items.length - 1) {
         rows.add(ReceiptRow.rule(light: true));
       }
     }
@@ -974,7 +1005,7 @@ class PrinterService {
       if (gst) {
         // Amount only — the percentage is deliberately omitted (the per-item
         // GST% column already shows the rate).
-        final (cgst, sgst) = _gstHalves(bill.taxAmount);
+        final (cgst, sgst) = _gstHalves(bill);
         rows.add(total(labels?.cgst ?? 'CGST:', 'Rs.$cgst'));
         rows.add(total(labels?.sgst ?? 'SGST:', 'Rs.$sgst'));
       } else {
@@ -998,6 +1029,45 @@ class PrinterService {
       rows.add(total(label, value, bold: bold));
     }
     rows.add(ReceiptRow.rule());
+    if (slabs) {
+      // Same split as the CGST/SGST totals above (and the PDF / card receipt),
+      // so the table's paise add back to them exactly.
+      final s = gstSplitByRate(bill);
+      String h(String? l, String d) => (l ?? d).replaceAll(':', '').trim();
+      // First column: the slab heading's number, so "2" here is "2) CGST @ …"
+      // above.
+      ReceiptRow gstRow(String n, String r, String t, String c, String g,
+              {bool bold = false}) =>
+          ReceiptRow.cols([
+            ReceiptCell(n, align: TextAlign.center, widthFraction: 0.08),
+            ReceiptCell(r, align: TextAlign.center, widthFraction: 0.16),
+            ReceiptCell(t, align: TextAlign.right, widthFraction: 0.28),
+            ReceiptCell(c, align: TextAlign.right, widthFraction: 0.24),
+            ReceiptCell(g, align: TextAlign.right, widthFraction: 0.24),
+          ], size: sizeTotal, bold: bold, spread: true);
+      rows.add(ReceiptRow.center(labels?.gstBreakup ?? 'GST Breakup',
+          size: sizeTotal, bold: true));
+      rows.add(ReceiptRow.rule());
+      rows.add(gstRow('#', labels?.colGst ?? 'GST%',
+          labels?.colTaxable ?? 'Taxable',
+          h(labels?.cgst, 'CGST'), h(labels?.sgst, 'SGST'),
+          bold: true));
+      rows.add(ReceiptRow.rule());
+      for (final g in s.groups) {
+        rows.add(gstRow('${slabNoOf[g.data] ?? ''}', _pct(g.data),
+            g.taxable.toStringAsFixed(2),
+            g.cgst.toStringAsFixed(2), g.sgst.toStringAsFixed(2)));
+      }
+      rows.add(ReceiptRow.rule(light: true));
+      rows.add(gstRow(
+          '',
+          h(labels?.total, 'Total'),
+          s.groups.fold<double>(0, (a, g) => a + g.taxable).toStringAsFixed(2),
+          s.cgst.toStringAsFixed(2),
+          s.sgst.toStringAsFixed(2),
+          bold: true));
+      rows.add(ReceiptRow.rule());
+    }
     // Billing Setup: the owner's terms note and bank details, when set.
     final shopNote = settings.noteText;
     if (shopNote.isNotEmpty) {
@@ -1034,11 +1104,17 @@ class PrinterService {
     rows.add(ReceiptRow.center(
         labels?.thankYou ?? 'Thank you, visit again!', size: sizeBody));
     // Small italic brand line under the thank-you note.
-    rows.add(ReceiptRow.center(labels?.poweredBy ?? 'Powered by Vengurlatech',
+    rows.add(ReceiptRow.center(labels?.poweredBy ?? 'Powered by Vengurlatech ♥',
         size: sizeBrand, italic: true));
 
     return rows;
   }
+
+  @visibleForTesting
+  List<ReceiptRow> receiptRowsForTest(Bill bill,
+          {int paperDots = 576, BillSettings settings = const BillSettings()}) =>
+      _buildReceiptRows(bill, _profileForDots(paperDots),
+          businessGstin: '27ABCDE1234F1Z5', settings: settings);
 
   /// Shop header shared by every receipt — order: name, address, phone, GSTIN,
   /// FSSAI, then a rule. Only the name is always shown; every other line
@@ -1188,7 +1264,7 @@ class PrinterService {
     rows.add(ReceiptRow.rule(bold: true));
     rows.add(ReceiptRow.center(
         labels?.thankYou ?? 'Thank you, visit again!', size: sizeBody));
-    rows.add(ReceiptRow.center(labels?.poweredBy ?? 'Powered by Vengurlatech',
+    rows.add(ReceiptRow.center(labels?.poweredBy ?? 'Powered by Vengurlatech ♥',
         size: 18 * fs, italic: true));
     return rows;
   }
@@ -2047,23 +2123,17 @@ class PrinterService {
     return '$label${' ' * (space < 1 ? 1 : space)}$value';
   }
 
-  /// Split [tax] into the CGST and SGST halves that PRINT, as (cgst, sgst)
-  /// strings already fixed to 2 decimals.
-  ///
-  /// Naively printing (tax / 2) twice loses or gains a paisa whenever the tax
-  /// has an odd number of paise — 0.95 prints as 0.47 + 0.47 = 0.94 — so the
-  /// receipt's Subtotal + CGST + SGST then disagrees with its Grand Total by
-  /// 0.01. Rounding in paise and giving the remainder to CGST guarantees the
-  /// two halves always add back to exactly [tax].
-  static (String, String) _gstHalves(double tax) {
-    final paise = (tax * 100).round();
-    final cgst = (paise + 1) ~/ 2; // takes the odd paisa
-    final sgst = paise ~/ 2;
-    return (
-      (cgst / 100).toStringAsFixed(2),
-      (sgst / 100).toStringAsFixed(2),
-    );
+  /// The CGST and SGST totals that PRINT, as (cgst, sgst) strings fixed to 2
+  /// decimals. Same split as the WhatsApp link and PDF (see gstSplit): they
+  /// always add back to exactly the bill's tax, and match their GST summary.
+  static (String, String) _gstHalves(Bill bill) {
+    final s = gstSplitByRate(bill);
+    return (s.cgst.toStringAsFixed(2), s.sgst.toStringAsFixed(2));
   }
+
+  /// A rate without trailing zeros: 2.5, 9, 0.125.
+  static String _pct(double r) =>
+      r.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
 
   /// The per-item GST% cell, e.g. "5.00". Empty when GST is off or the item
   /// carries no tax rate, so the column simply stays blank on that row rather

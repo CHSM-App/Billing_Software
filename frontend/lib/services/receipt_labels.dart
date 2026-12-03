@@ -62,6 +62,9 @@ class ReceiptLabels {
   final String poweredBy;
   // Title on a printed quotation (Bill.status 'quotation').
   final String quotation;
+  // GST Breakup table under the totals (Billing Setup's Tax summary).
+  final String gstBreakup;
+  final String colTaxable;
 
   const ReceiptLabels({
     required this.languageCode,
@@ -107,8 +110,10 @@ class ReceiptLabels {
     this.balDue = 'Bal due',
     this.settledTotalPaid = 'Total paid',
     this.totalReceived = 'TOTAL RECEIVED',
-    this.poweredBy = 'Powered by Vengurla Tech',
+    this.poweredBy = 'Powered by Vengurla Tech ♥',
     this.quotation = 'QUOTATION',
+    this.gstBreakup = 'GST Breakup',
+    this.colTaxable = 'Taxable',
   });
 
   factory ReceiptLabels.from(AppLocalizations l10n, String languageCode) =>
@@ -118,6 +123,8 @@ class ReceiptLabels {
         phonePrefix: l10n.receiptPhonePrefix,
         billNo: l10n.receiptBillNo,
         quotation: l10n.receiptQuotation,
+        gstBreakup: l10n.receiptGstBreakup,
+        colTaxable: l10n.receiptColTaxable,
         table: l10n.receiptTable,
         date: l10n.receiptDate,
         customer: l10n.receiptCustomer,

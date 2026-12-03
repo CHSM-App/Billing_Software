@@ -1349,6 +1349,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiptTax => 'Tax:';
 
   @override
+  String get receiptGstBreakup => 'GST Breakup';
+
+  @override
+  String get receiptColTaxable => 'Taxable';
+
+  @override
   String get receiptCgst => 'CGST:';
 
   @override
@@ -4785,4 +4791,112 @@ class AppLocalizationsEn extends AppLocalizations {
   String returnUndoConfirm(String number) {
     return 'Undo credit note $number? The goods come off stock again.';
   }
+
+  @override
+  String get printersTitle => 'Printers';
+
+  @override
+  String get printersBillPrinter => 'Bill printer';
+
+  @override
+  String get printersKitchenPrinter => 'Kitchen printer';
+
+  @override
+  String get printersChange => 'Change';
+
+  @override
+  String get printersConnect => 'Connect a printer';
+
+  @override
+  String get printersNoPrinter => 'No printer connected';
+
+  @override
+  String get printersNoPrinterHint => 'Tap Connect to pick your printer.';
+
+  @override
+  String printersKitchenFallback(String name) {
+    return 'Tickets print on the bill printer ($name)';
+  }
+
+  @override
+  String printersInch(String n) {
+    return '$n inch';
+  }
+
+  @override
+  String get printersPdfInvoice => 'PDF invoice';
+
+  @override
+  String get printersAddAnother => 'Add another printer';
+
+  @override
+  String get printersHelp =>
+      'Need help? Make sure Bluetooth is on and the printer is paired in phone settings.';
+
+  @override
+  String get printersConnectSubtitle => 'Choose how your printer connects.';
+
+  @override
+  String get printersBluetooth => 'Bluetooth';
+
+  @override
+  String get printersBluetoothHint => 'Paired in phone settings';
+
+  @override
+  String get printersWifi => 'Wi-Fi / LAN';
+
+  @override
+  String get printersWifiHint => 'Enter the printer\'s IP address';
+
+  @override
+  String get printersUsb => 'USB';
+
+  @override
+  String get printersUsbHint => 'Plugged into this device';
+
+  @override
+  String get printersFoundNearby => 'Found nearby';
+
+  @override
+  String get printersRefresh => 'Refresh';
+
+  @override
+  String get printersUse => 'Use';
+
+  @override
+  String printersInUseFor(String role) {
+    return 'in use for $role';
+  }
+
+  @override
+  String get printersNoneFound =>
+      'No printers found yet. Pair the printer first, then tap Refresh.';
+
+  @override
+  String get printersRemove => 'Remove this printer';
+
+  @override
+  String get printersAutoPrint => 'Auto-print';
+
+  @override
+  String get printersAutoPrintTitle => 'Print new orders automatically';
+
+  @override
+  String get printersAutoPrintHint => 'Works while the app is open';
+
+  @override
+  String get printersAutoPrintWarning =>
+      'Turn this on for one device only, or tickets will print twice.';
+
+  @override
+  String get printersTicketWidth => 'Ticket width';
+
+  @override
+  String get printersRecent => 'Used before';
+
+  @override
+  String get printersAddByIp => 'Add by IP address';
+
+  @override
+  String get printersAddPrinter => 'Add printer';
 }

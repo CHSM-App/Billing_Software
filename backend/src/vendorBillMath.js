@@ -21,6 +21,41 @@ function gstHalves(tax) {
 }
 
 /**
+ * Split a bill's tax into per-group (rate or HSN) CGST/SGST for a GST summary
+ * table, and the CGST/SGST totals that go with it. Each group's tax is rounded
+ * to paise; the paise that rounding gains or loses go to the largest group so
+ * the groups add back to the stored [totalTax]; each group is then halved with
+ * the odd paisa to CGST. The totals are the SUM of the group halves — halving
+ * the total separately could differ by a paisa (120 incl. 5% printed SGST 2.86
+ * in the summary but 2.85 in the totals). With no groups, or groups that don't
+ * reconcile (data drift, not rounding), the totals fall back to halving
+ * [totalTax] so the money shown always adds up.
+ *
+ * groups: [{ tax, ...anything }] — tax unrounded. Returns
+ * { groups: [{ ...g, tax, cgst, sgst }], cgst, sgst }.
+ */
+function gstSplit(groups, totalTax) {
+  const totalPaise = Math.round((Number(totalTax) || 0) * 100);
+  const out = groups.map((g) => ({ ...g, paise: Math.round((Number(g.tax) || 0) * 100) }));
+  const diff = totalPaise - out.reduce((s, g) => s + g.paise, 0);
+  if (out.length && diff !== 0 && Math.abs(diff) <= out.length) {
+    out.reduce((a, b) => (Math.abs(b.paise) > Math.abs(a.paise) ? b : a)).paise += diff;
+  }
+  let cgst = 0;
+  let sgst = 0;
+  for (const g of out) {
+    cgst += (g.paise + 1) >> 1;
+    sgst += g.paise >> 1;
+    g.tax = g.paise / 100;
+    g.cgst = ((g.paise + 1) >> 1) / 100;
+    g.sgst = (g.paise >> 1) / 100;
+    delete g.paise;
+  }
+  if (cgst + sgst !== totalPaise) [cgst, sgst] = [(totalPaise + 1) >> 1, totalPaise >> 1];
+  return { groups: out, cgst: cgst / 100, sgst: sgst / 100 };
+}
+
+/**
  * Price every line and total the bill.
  *
  * `unit_price` may be quoted tax-INCLUSIVE by the vendor, so it is normalised to
@@ -99,4 +134,4 @@ function computeTotals(lines, opts) {
   };
 }
 
-module.exports = { GSTIN_RE, r2, gstHalves, computeTotals };
+module.exports = { GSTIN_RE, r2, gstHalves, gstSplit, computeTotals };

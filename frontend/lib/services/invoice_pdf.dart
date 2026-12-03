@@ -9,6 +9,7 @@ import '../models/models.dart';
 import '../utils/amount_words.dart';
 import 'devanagari_raster.dart';
 import 'bill_settings.dart';
+import 'gst_split.dart';
 
 /// Devanagari text pre-shaped into images, so a synchronous widget build can
 /// place it. Keyed by size + weight + string, because the image is rendered at
@@ -201,6 +202,9 @@ class InvoicePdf {
           : (i.hsnCode?.isNotEmpty ?? false)
               ? i.hsnCode!
               : (defaultSacCode ?? '');
+      // One split for the HSN table AND the CGST/SGST totals, so they agree to
+      // the paisa and add back to bill.taxAmount (see gstSplit).
+      final gst = _hsnSplit(bill, codeOf, lineTaxOf);
 
       doc.addPage(
         pw.MultiPage(
@@ -255,10 +259,10 @@ class InvoicePdf {
                 (v) => v.toStringAsFixed(2), shaped,
                 (i) => settings.line(i, formatQty(i.quantity))),
             pw.SizedBox(height: 10),
-            _summary(bill, grandTotal, showGst, money),
+            _summary(bill, grandTotal, showGst, gst, money),
             if (showGst && settings.showTaxSummary) ...[
               pw.SizedBox(height: 10),
-              _hsnTable(bill, codeOf, lineTaxOf, money),
+              _hsnTable(gst, money),
             ],
             pw.SizedBox(height: 24),
             _footer(businessName, footerNote, shaped,
@@ -802,8 +806,8 @@ class InvoicePdf {
   }
 
   // --- Summary: amount-in-words + totals ------------------------------------
-  static pw.Widget _summary(
-      Bill bill, double grandTotal, bool showGst, String Function(num) money) {
+  static pw.Widget _summary(Bill bill, double grandTotal, bool showGst,
+      GstSplit<_HsnAgg> gst, String Function(num) money) {
     return pw.Row(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
@@ -882,14 +886,8 @@ class InvoicePdf {
                   _totRow('Taxable Amount',
                       money(bill.subtotal - bill.discountAmount)),
                 if (showGst) ...[
-                  // Split in paise, odd paisa to CGST, so CGST + SGST adds back
-                  // to exactly taxAmount. money(taxAmount / 2) twice loses or
-                  // gains 0.01 on any odd-paise tax and the invoice stops
-                  // footing. Mirrors _gstHalves() in printer_service_native.dart.
-                  _totRow('CGST',
-                      money((((bill.taxAmount * 100).round() + 1) ~/ 2) / 100)),
-                  _totRow('SGST',
-                      money(((bill.taxAmount * 100).round() ~/ 2) / 100)),
+                  _totRow('CGST', money(gst.cgst)),
+                  _totRow('SGST', money(gst.sgst)),
                 ],
                 // Additional charges — after tax (added on top of the taxed
                 // amount; no GST on them).
@@ -940,11 +938,11 @@ class InvoicePdf {
   }
 
   // --- HSN-wise CGST/SGST table --------------------------------------------
-  static pw.Widget _hsnTable(
+  /// HSN + rate groups of [bill], split by [gstSplit].
+  static GstSplit<_HsnAgg> _hsnSplit(
       Bill bill,
       String Function(BillItem) codeOf,
-      double Function(BillItem) lineTaxOf,
-      String Function(num) money) {
+      double Function(BillItem) lineTaxOf) {
     // Group by HSN code: taxable = Σ qty*unitPrice, tax = Σ lineTax, rate = taxRate.
     //
     // A bill-level discount reduces the taxable value and the tax charged on it.
@@ -974,6 +972,13 @@ class InvoicePdf {
       g.taxable += taxable;
       g.tax += tax;
     }
+    return gstSplit(
+        [for (final g in groups.values) (g, g.taxable, g.tax)], bill.taxAmount);
+  }
+
+  // --- HSN-wise CGST/SGST table --------------------------------------------
+  static pw.Widget _hsnTable(
+      GstSplit<_HsnAgg> gst, String Function(num) money) {
 
     final headStyle = pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold);
     final cellStyle = const pw.TextStyle(fontSize: 8.5);
@@ -1005,30 +1010,30 @@ class InvoicePdf {
       ),
     ];
 
-    var totTaxable = 0.0, totTax = 0.0;
-    groups.forEach((_, g) {
-      totTaxable += g.taxable;
-      totTax += g.tax;
+    var totTaxable = 0.0;
+    for (final s in gst.groups) {
+      final g = s.data;
+      totTaxable += s.taxable;
       final half = g.rate / 2;
       rows.add(pw.TableRow(children: [
         c(g.code, align: pw.Alignment.centerLeft),
-        c(money(g.taxable)),
+        c(money(s.taxable)),
         c('${_trimRate(half)}%'),
-        c(money(g.tax / 2)),
+        c(money(s.cgst)),
         c('${_trimRate(half)}%'),
-        c(money(g.tax / 2)),
-        c(money(g.tax)),
+        c(money(s.sgst)),
+        c(money(s.tax)),
       ]));
-    });
+    }
 
     rows.add(pw.TableRow(children: [
       c('Total', style: headStyle, align: pw.Alignment.centerLeft),
       c(money(totTaxable), style: headStyle),
       c(''),
-      c(money(totTax / 2), style: headStyle),
+      c(money(gst.cgst), style: headStyle),
       c(''),
-      c(money(totTax / 2), style: headStyle),
-      c(money(totTax), style: headStyle),
+      c(money(gst.sgst), style: headStyle),
+      c(money(gst.cgst + gst.sgst), style: headStyle),
     ]));
 
     return pw.Table(border: pw.TableBorder.all(width: 0.6), children: rows);

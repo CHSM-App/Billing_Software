@@ -714,10 +714,16 @@ class _SettingsContentState extends State<_SettingsContent>
                         iconColor: const Color(0xFF7C3AED),
                         title: l10n.settingsPrinterSetup,
                         subtitle: l10n.settingsPrinterSetupSubtitle,
+                        // Restaurants get Billing | Kitchen tabs inside, so a
+                        // one-device owner/cashier sets up both printers here.
                         onTap: () => Navigator.push(
                           context,
                           MaterialPageRoute(
-                              builder: (_) => const PrinterSetupScreen()),
+                              builder: (_) => PrinterSetupScreen(
+                                  showKitchen: session.businessType ==
+                                          'restaurant_with_tables' ||
+                                      session.businessType ==
+                                          'restaurant_no_tables')),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.space8),
@@ -733,12 +739,6 @@ class _SettingsContentState extends State<_SettingsContent>
                               builder: (_) => const BarcodeScannerScreen()),
                         ),
                       ),
-                      // Kitchen printing deliberately does NOT appear here. The
-                      // pass printer belongs to the kitchen station, not to
-                      // whoever happens to be holding the owner's phone, and
-                      // its one entry point is the Kitchen screen's app bar
-                      // (kitchen_screen.dart) — where the person who can see
-                      // the printer is standing.
                       // const SizedBox(height: AppSpacing.space8),
                       // _buildNavCard(
                       //   context,

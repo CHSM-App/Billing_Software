@@ -193,16 +193,18 @@ describe('#2 #6 registration', () => {
     business_name: 'Shop', business_type: 'retail', phone: '9876543210',
     owner_name: 'Owner', owner_phone: '9876543211', pin: '4831',
   };
-  afterEach(() => { delete process.env.REQUIRE_REGISTER_OTP; });
+  // A valid register-OTP proof for owner_phone — needed to get past the gate
+  // (which /api/register now always enforces) and reach the DB checks.
+  const goodToken = jwt.sign({ typ: 'otp', verified_phone: '9876543211', purpose: 'register' },
+    publicTokenSecret('otp'), { expiresIn: '15m' });
 
   test('#6 an owner phone already used anywhere is refused', async () => {
     mockRequest.recordset = [{ id: 'someone-else' }];
-    const res = await request(app).post('/api/register').send(body);
+    const res = await request(app).post('/api/register').send({ ...body, verified_token: goodToken });
     expect(res.status).toBe(409);
   });
 
-  test('#2 with REQUIRE_REGISTER_OTP, sign-up needs the OTP proof for owner_phone', async () => {
-    process.env.REQUIRE_REGISTER_OTP = 'true';
+  test('#2 sign-up always needs the OTP proof for owner_phone', async () => {
     const none = await request(app).post('/api/register').send(body);
     expect(none.status).toBe(401);
 

@@ -234,7 +234,9 @@ class _WarrantyScreenState extends ConsumerState<WarrantyScreen> {
   Future<void> _showDetail(Warranty w) async {
     final edit = await showDialog<bool>(
       context: context,
-      builder: (_) => WarrantyDetailDialog(warranty: w),
+      // Editing a record is the owner's call; everyone else just looks it up.
+      builder: (_) => WarrantyDetailDialog(
+          warranty: w, canEdit: ref.read(userRoleProvider) == 'owner'),
     );
     if (edit == true) await _openForm(existing: w);
   }
@@ -735,7 +737,9 @@ class _WarrantyRow extends StatelessWidget {
 /// chooses Edit, so the caller can then push [WarrantyFormScreen].
 class WarrantyDetailDialog extends StatelessWidget {
   final Warranty warranty;
-  const WarrantyDetailDialog({super.key, required this.warranty});
+  final bool canEdit;
+  const WarrantyDetailDialog(
+      {super.key, required this.warranty, this.canEdit = false});
 
   Widget _row(BuildContext context, String label, String value) {
     return Padding(
@@ -838,10 +842,11 @@ class WarrantyDetailDialog extends StatelessWidget {
           onPressed: () => Navigator.pop(context),
           child: Text(l10n.commonClose),
         ),
-        TextButton(
-          onPressed: () => Navigator.pop(context, true),
-          child: Text(l10n.commonEdit),
-        ),
+        if (canEdit)
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(l10n.commonEdit),
+          ),
       ],
     );
   }
@@ -976,7 +981,10 @@ class _WarrantyFormScreenState extends ConsumerState<WarrantyFormScreen> {
       // No form field for this anymore — staff add it as an ad-hoc "Serial
       // Number" label in extra_data instead. Omitted (not sent as null) so
       // editing an older record that already has one doesn't wipe it.
-      'purchase_date': _purchaseDate.toIso8601String().split('T').first,
+      // Fixed once the record exists — it anchors the expiry date. Only a
+      // manually added record picks it.
+      if (!_isEdit)
+        'purchase_date': _purchaseDate.toIso8601String().split('T').first,
       'warranty_months': int.tryParse(_monthsCtrl.text.trim()) ?? 0,
       'notes': _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
       'extra_data': warrantyRowsPayload(_extraRows),
@@ -1105,9 +1113,11 @@ class _WarrantyFormScreenState extends ConsumerState<WarrantyFormScreen> {
             ]),
             const SizedBox(height: AppSpacing.space16),
             InkWell(
-              onTap: _pickDate,
+              onTap: _isEdit ? null : _pickDate,
               child: InputDecorator(
-                decoration: InputDecoration(labelText: l10n.warrantyPurchaseDate),
+                decoration: InputDecoration(
+                    labelText: l10n.warrantyPurchaseDate,
+                    enabled: !_isEdit),
                 child: Text(_dateFmt.format(_purchaseDate)),
               ),
             ),

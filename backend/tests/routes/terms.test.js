@@ -1,4 +1,6 @@
 const request = require('supertest');
+const jwt = require('jsonwebtoken');
+const { publicTokenSecret } = require('../../src/auth');
 
 const { makeDbMock } = require('../helpers/db');
 const { mockPool, mockRequest } = makeDbMock();
@@ -46,6 +48,10 @@ describe('POST /api/register — terms', () => {
     owner_name: 'Test Owner',
     owner_phone: '9876543211',
     pin: '4831',
+    // /api/register always requires the register-OTP proof now (see auth.js).
+    verified_token: jwt.sign(
+      { typ: 'otp', verified_phone: '9876543211', purpose: 'register' },
+      publicTokenSecret('otp'), { expiresIn: '15m' }),
   };
 
   beforeEach(() => respond([

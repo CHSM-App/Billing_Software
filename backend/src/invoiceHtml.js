@@ -6,6 +6,7 @@
 
 const { stripBillPrefix } = require('./billNumber');
 const billSettings = require('./billSettings');
+const { gstSplit } = require('./vendorBillMath');
 
 // WhatsApp (and Instagram/Facebook) open links in an in-app browser where
 // window.print() silently does nothing. User agents don't reliably say so,
@@ -213,18 +214,19 @@ function renderInvoice({ paper, bill, items, parts, grandTotal, billedBy, settle
     g.tax += lineTax(i);
     groups.set(codeOf(i), g);
   }
-  const hsnRows = [...groups].map(([code, g]) => `<tr>
-      <td>${esc(code)}</td><td class="r">${money(g.taxable)}</td>
-      <td class="r">${trimRate(g.rate / 2)}%</td><td class="r">${money(g.tax / 2)}</td>
-      <td class="r">${trimRate(g.rate / 2)}%</td><td class="r">${money(g.tax / 2)}</td>
+  // One split for the HSN rows AND the CGST/SGST totals, so they agree to the
+  // paisa and add back to the stored tax (see gstSplit).
+  const gst = gstSplit([...groups].map(([code, g]) => ({ code, ...g })), bill.tax_amount);
+  const hsnRows = gst.groups.map((g) => `<tr>
+      <td>${esc(g.code)}</td><td class="r">${money(g.taxable)}</td>
+      <td class="r">${trimRate(g.rate / 2)}%</td><td class="r">${money(g.cgst)}</td>
+      <td class="r">${trimRate(g.rate / 2)}%</td><td class="r">${money(g.sgst)}</td>
       <td class="r">${money(g.tax)}</td></tr>`).join('');
-  const totTaxable = [...groups.values()].reduce((s, g) => s + g.taxable, 0);
-  const totTax = [...groups.values()].reduce((s, g) => s + g.tax, 0);
+  const totTaxable = gst.groups.reduce((s, g) => s + g.taxable, 0);
 
   const payMode = parts.length
     ? parts.map((p) => `${titleCase(settledAs(p.mode))} ${money(p.amount)}`).join(' + ')
     : titleCase(settledAs(bill.payment_mode));
-  const paise = Math.round(Number(bill.tax_amount) * 100);
   const tr = (k, v, b) => `<div class="tr${b ? ' b' : ''}"><span>${k}</span><span>${v}</span></div>`;
   const collected = bill.collected || [];
 
@@ -301,7 +303,7 @@ function renderInvoice({ paper, bill, items, parts, grandTotal, billedBy, settle
     <div class="tot">
       ${tr('Sub Total', money(bill.subtotal))}
       ${Number(bill.discount_amount) > 0 ? tr('Discount', `- ${money(bill.discount_amount)}`) : ''}
-      ${showGst ? tr('CGST', money(((paise + 1) >> 1) / 100)) + tr('SGST', money((paise >> 1) / 100)) : ''}
+      ${showGst ? tr('CGST', money(gst.cgst)) + tr('SGST', money(gst.sgst)) : ''}
       ${(bill.additional_charges || []).map((c) => tr(esc(c.name), `+ ${money(c.amount)}`)).join('')}
       ${Number(bill.round_off) ? tr('Round Off', `${Number(bill.round_off) < 0 ? '- ' : '+ '}${money(Math.abs(Number(bill.round_off)))}`) : ''}
       ${tr('Grand Total', money(grandTotal), true)}
@@ -315,8 +317,8 @@ function renderInvoice({ paper, bill, items, parts, grandTotal, billedBy, settle
       <th class="r">CGST Amt</th><th class="r">SGST Rate</th><th class="r">SGST Amt</th><th class="r">Total Tax</th></tr></thead>
     <tbody>${hsnRows}
       <tr class="b"><td>Total</td><td class="r">${money(totTaxable)}</td><td></td>
-        <td class="r">${money(totTax / 2)}</td><td></td><td class="r">${money(totTax / 2)}</td>
-        <td class="r">${money(totTax)}</td></tr>
+        <td class="r">${money(gst.cgst)}</td><td></td><td class="r">${money(gst.sgst)}</td>
+        <td class="r">${money(gst.cgst + gst.sgst)}</td></tr>
     </tbody>
   </table>` : ''}
 

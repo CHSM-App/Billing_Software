@@ -305,12 +305,11 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
           title: Text(l10n.kitchenTitle),
           automaticallyImplyLeading: false,
           actions: [
-            // The pass printer belongs to the kitchen station, so this is the
-            // ONLY way into its settings and only the kitchen sees it. Owners,
-            // cashiers and servers can all watch this queue, but none of them
-            // is standing at the printer being configured — and the Settings
-            // entry that used to duplicate this is gone.
-            if (ref.watch(userRoleProvider) == 'kitchen')
+            // Kitchen printer settings. Owner/cashier too: a one-device
+            // restaurant prints KOTs from the counter login (also in Settings →
+            // Hardware). Servers don't configure printers.
+            if (const {'kitchen', 'owner', 'cashier'}
+                .contains(ref.watch(userRoleProvider)))
               IconButton(
                 icon: const Icon(Icons.print_outlined),
                 tooltip: 'Kitchen printing',

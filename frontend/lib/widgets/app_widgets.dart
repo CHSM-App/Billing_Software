@@ -983,3 +983,33 @@ Color? stockAlertColor(Item item, [ItemVariant? variant]) {
   if (levels.any((l) => out(l) || l.$2)) return stockLowColor;
   return null;
 }
+
+/// Validates [key]'s Form and, when a field fails, scrolls the topmost failing
+/// field into view — FormState.validate() alone paints the error but leaves it
+/// off-screen on a long form, so Save looked like it did nothing.
+bool validateAndScroll(GlobalKey<FormState> key) {
+  final form = key.currentState;
+  if (form == null || form.validate()) return true;
+  FormFieldState<dynamic>? first;
+  void visit(Element e) {
+    if (first != null) return;
+    if (e is StatefulElement && e.state is FormFieldState) {
+      final s = e.state as FormFieldState<dynamic>;
+      if (s.hasError) {
+        first = s;
+        return;
+      }
+    }
+    e.visitChildren(visit);
+  }
+
+  form.context.visitChildElements(visit);
+  final ctx = first?.context;
+  if (ctx != null) {
+    Scrollable.ensureVisible(ctx,
+        alignment: 0.2,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut);
+  }
+  return false;
+}

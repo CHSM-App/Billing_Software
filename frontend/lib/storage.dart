@@ -637,27 +637,40 @@ class AuthStorage {
 
   /// Prefs keys that are device preferences, not session data. These are read
   /// back and restored after the wipe so logging out doesn't reset them.
-  static const _keysSurvivingLogout = ['app_language'];
+  /// The printer hardware on this device doesn't change with who is signed in,
+  /// so the chosen printers ('active_printer' / 'kitchen_printer', owned by
+  /// PrinterService), paper sizes and kitchen auto-print survive too.
+  static const _keysSurvivingLogout = [
+    'app_language',
+    'active_printer',
+    'kitchen_printer',
+    _keyPaperSize,
+    _keyKitchenPaperSize,
+    _keyKitchenAutoPrint,
+    _keyRecentNetworkPrinters,
+  ];
 
   Future<void> clearSession() async {
     final prefs = await SharedPreferences.getInstance();
-    final preserved = <String, String>{
+    final preserved = <String, Object>{
       for (final key in _keysSurvivingLogout)
-        if (prefs.getString(key) != null) key: prefs.getString(key)!,
+        if (prefs.get(key) != null) key: prefs.get(key)!,
     };
-    // The printers on this shop's network don't change with who is signed in.
-    final recentPrinters = prefs.getStringList(_keyRecentNetworkPrinters);
 
     await Future.wait([
       _secure.deleteAll(),
       prefs.clear(),
     ]);
 
-    for (final entry in preserved.entries) {
-      await prefs.setString(entry.key, entry.value);
-    }
-    if (recentPrinters != null) {
-      await prefs.setStringList(_keyRecentNetworkPrinters, recentPrinters);
+    for (final MapEntry(:key, :value) in preserved.entries) {
+      switch (value) {
+        case String v:
+          await prefs.setString(key, v);
+        case bool v:
+          await prefs.setBool(key, v);
+        case List v:
+          await prefs.setStringList(key, v.cast<String>());
+      }
     }
   }
 }

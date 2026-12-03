@@ -1046,7 +1046,7 @@ describe('POST /api/bills — recipe deduction', () => {
           if (/FROM items/.test(sqlText)) {
             return Promise.resolve({ recordset: [sampleItem], rowsAffected: [1] });
           }
-          if (/COUNT\(\*\) AS cnt/.test(sqlText)) {
+          if (/AS cnt/.test(sqlText)) {
             return Promise.resolve({ recordset: [{ cnt: 0 }], rowsAffected: [1] });
           }
           if (/INSERT INTO bills/.test(sqlText)) {
@@ -1231,7 +1231,7 @@ describe('order-card line overrides', () => {
         query: jest.fn((sqlText) => {
           calls.push({ sqlText, inputs });
           const ok = (rs = []) => Promise.resolve({ recordset: rs, rowsAffected: [rs.length || 1] });
-          if (/COUNT\(\*\) AS cnt/.test(sqlText)) return ok([{ cnt: 0 }]);
+          if (/AS cnt/.test(sqlText)) return ok([{ cnt: 0 }]);
           if (/INSERT INTO bills/.test(sqlText)) return ok([{ id: BILL_ID }]);
           if (/FROM price_lists pl/.test(sqlText)) return ok(lists);
           if (/FROM bills b/.test(sqlText)) return ok([{ id: BILL_ID, status: 'draft', ...flags }]);
@@ -1637,7 +1637,7 @@ describe('stock batches on sales', () => {
         query: jest.fn((sqlText) => {
           calls.push({ sqlText, inputs });
           const ok = (rs = []) => Promise.resolve({ recordset: rs, rowsAffected: [rs.length || 1] });
-          if (/COUNT\(\*\) AS cnt/.test(sqlText)) return ok([{ cnt: 0 }]);
+          if (/AS cnt/.test(sqlText)) return ok([{ cnt: 0 }]);
           if (/INSERT INTO bills/.test(sqlText)) return ok([{ id: BILL_ID }]);
           if (/FROM bills b/.test(sqlText)) {
             return ok([{ id: BILL_ID, status: 'draft', table_id: null, ...flags }]);

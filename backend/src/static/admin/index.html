@@ -152,6 +152,7 @@
     <span class="stat" id="counts"></span>
     <div class="spacer"></div>
     <input class="search" id="search" placeholder="Search name / phone / owner…"/>
+    <button class="ghost" id="newBtn">New Account</button>
     <button class="ghost" id="demoBtn">Demo Item Excel</button>
     <button class="ghost" id="importBtn">Import Items</button>
     <button class="ghost" id="refreshBtn">Refresh</button>
@@ -323,6 +324,51 @@
   <div class="drawer-foot">
     <button class="cancel-btn" id="iCancel">Cancel</button>
     <button class="save-btn" id="iUpload">Upload items</button>
+  </div>
+</aside>
+
+<!-- ===== New account drawer (no OTP) ===== -->
+<aside class="drawer" id="nDrawer">
+  <div class="drawer-head">
+    <div style="flex:1">
+      <h2>New Account</h2>
+      <div class="biz-sub">Creates the business and owner without OTP. Starts the 30-day trial.</div>
+    </div>
+    <button class="x" id="nClose">&times;</button>
+  </div>
+  <div class="drawer-body">
+    <div class="section-label">Business</div>
+    <div class="field"><label>Business name *</label><input id="nBizName"/></div>
+    <div class="field">
+      <label>Business type *</label>
+      <select id="nType">
+        <option value="retail">Retail</option>
+        <option value="restaurant_with_tables">Restaurant</option>
+      </select>
+    </div>
+    <div class="field"><label>Business phone *</label><input id="nBizPhone" inputmode="numeric"/></div>
+    <div class="field"><label>Address</label><input id="nAddress"/></div>
+    <div class="toggle-row">
+      <span>Inventory (stock tracking)</span>
+      <label class="switch"><input type="checkbox" id="nInventory"/><span class="slider"></span></label>
+    </div>
+    <div class="section-label">Owner</div>
+    <div class="field"><label>Owner name *</label><input id="nOwner"/></div>
+    <div class="row">
+      <div class="field"><label>Owner mobile * (login)</label><input id="nOwnerPhone" inputmode="numeric" maxlength="10"/></div>
+      <div class="field"><label>4-digit PIN *</label><input id="nPin" inputmode="numeric" maxlength="4"/></div>
+    </div>
+    <div class="section-label">Tax (optional)</div>
+    <div class="field"><label>GSTIN</label><input id="nGst" maxlength="15"/></div>
+    <div class="row">
+      <div class="field"><label>PAN</label><input id="nPan" maxlength="10"/></div>
+      <div class="field"><label>FSSAI</label><input id="nFssai" inputmode="numeric" maxlength="14"/></div>
+    </div>
+    <div class="drawer-msg" id="nMsg"></div>
+  </div>
+  <div class="drawer-foot">
+    <button class="cancel-btn" id="nCancel">Cancel</button>
+    <button class="save-btn" id="nSave">Create account</button>
   </div>
 </aside>
 
@@ -605,7 +651,7 @@
     $('overlay').classList.add('open');
     $('drawer').classList.add('open');
   }
-  function closeDrawer(){ $('overlay').classList.remove('open'); $('drawer').classList.remove('open'); $('iDrawer').classList.remove('open'); current=null; }
+  function closeDrawer(){ $('overlay').classList.remove('open'); $('drawer').classList.remove('open'); $('iDrawer').classList.remove('open'); $('nDrawer').classList.remove('open'); current=null; }
   $('dClose').addEventListener('click', closeDrawer);
   $('dCancel').addEventListener('click', closeDrawer);
   $('overlay').addEventListener('click', closeDrawer);
@@ -774,6 +820,38 @@
       load();
     }).catch(function(err){
       msg.className='drawer-msg bad'; msg.textContent=err.message;
+    }).finally(function(){ btn.disabled = false; });
+  });
+
+  // ---- New account (no OTP) → POST /admin/api/accounts ----
+  // Server runs the same validation as app sign-up and returns its message.
+  var N_FIELDS = ['nBizName','nBizPhone','nAddress','nOwner','nOwnerPhone','nPin','nGst','nPan','nFssai'];
+  $('newBtn').addEventListener('click', function(){
+    N_FIELDS.forEach(function(id){ $(id).value = ''; });
+    $('nType').value = 'retail'; $('nInventory').checked = false;
+    $('nMsg').className = 'drawer-msg'; $('nMsg').textContent = '';
+    $('overlay').classList.add('open'); $('nDrawer').classList.add('open');
+  });
+  $('nClose').addEventListener('click', closeDrawer);
+  $('nCancel').addEventListener('click', closeDrawer);
+  $('nSave').addEventListener('click', function(){
+    var v = function(id){ return $(id).value.trim(); };
+    var btn = $('nSave'), msg = $('nMsg');
+    btn.disabled = true; msg.className = 'drawer-msg'; msg.textContent = 'Creating…';
+    api('POST', '/accounts', {
+      business_name: v('nBizName'), business_type: $('nType').value,
+      phone: v('nBizPhone'), address: v('nAddress') || undefined,
+      inventory_enabled: $('nInventory').checked,
+      owner_name: v('nOwner'), owner_phone: v('nOwnerPhone'), pin: v('nPin'),
+      gst_number: v('nGst').toUpperCase() || undefined,
+      pan_number: v('nPan').toUpperCase() || undefined,
+      fssai_number: v('nFssai') || undefined
+    }).then(function(){
+      toast('Created ' + v('nBizName'));
+      closeDrawer();
+      load();
+    }).catch(function(err){
+      msg.className = 'drawer-msg bad'; msg.textContent = err.message;
     }).finally(function(){ btn.disabled = false; });
   });
 

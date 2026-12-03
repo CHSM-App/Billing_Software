@@ -23,3 +23,26 @@ describe('stripBillPrefix', () => {
     expect(stripBillPrefix(undefined)).toBe('');
   });
 });
+
+describe('nextBillNumber', () => {
+  const txReturning = (row, seen = {}) => ({
+    request: () => ({
+      input() { return this; },
+      query: async (q) => { seen.sql = q; return { recordset: row ? [row] : [] }; },
+    }),
+  });
+  const { nextBillNumber } = require('../../src/billNumber');
+
+  test('continues from the highest server number, not the bill count', async () => {
+    const seen = {};
+    expect(await nextBillNumber(txReturning({ cnt: 3, bill_prefix: 'INV' }, seen), 'b')).toBe('INV-0004');
+    // Offline numbers (INV-AB12-0001) have a non-digit suffix and must be excluded.
+    expect(seen.sql).toMatch(/NOT LIKE '%\[\^0-9\]%'/);
+    expect(seen.sql).not.toMatch(/COUNT\(\*\)/);
+  });
+
+  test('starts at 0001 with the default prefix', async () => {
+    expect(await nextBillNumber(txReturning({ cnt: 0, bill_prefix: null }), 'b')).toBe('INV-0001');
+    expect(await nextBillNumber(txReturning(null), 'b')).toBe('INV-0001');
+  });
+});

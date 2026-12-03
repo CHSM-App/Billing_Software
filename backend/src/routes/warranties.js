@@ -35,9 +35,10 @@ function cashierOrOwner(req, res, next) {
   next();
 }
 
+// Editing and deleting a record are owner decisions; cashiers create and look up.
 function ownerOnly(req, res, next) {
   if (req.user.role !== 'owner') {
-    return res.status(403).json({ error: 'Only an owner can delete a warranty record' });
+    return res.status(403).json({ error: 'Only an owner can change a warranty record' });
   }
   next();
 }
@@ -236,7 +237,7 @@ router.post('/', cashierOrOwner, async (req, res) => {
 });
 
 // PUT /api/warranties/:id
-router.put('/:id', cashierOrOwner, async (req, res) => {
+router.put('/:id', ownerOnly, async (req, res) => {
   if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: 'Warranty record not found' });
 
   const invalid = validateBody(req.body, { partial: true });
@@ -251,9 +252,11 @@ router.put('/:id', cashierOrOwner, async (req, res) => {
     if (existing.recordset.length === 0) return res.status(404).json({ error: 'Warranty record not found' });
     const before = existing.recordset[0];
 
+    // purchase_date is fixed once the record exists (it anchors the expiry), so
+    // it's ignored here — older apps still send it on every edit.
     const {
       customer_name, customer_phone, item_name, category, serial_number,
-      purchase_date, warranty_months, extra_data, notes,
+      warranty_months, extra_data, notes,
     } = req.body;
 
     const sets = [];
@@ -269,15 +272,12 @@ router.put('/:id', cashierOrOwner, async (req, res) => {
     if (notes !== undefined) { sets.push('notes = @notes'); request.input('notes', sql.NVarChar(500), notes || null); }
     if (extra_data !== undefined) { sets.push('extra_data = @extra_data'); request.input('extra_data', sql.NVarChar(sql.MAX), extra_data ? JSON.stringify(extra_data) : null); }
 
-    // Expiry is recomputed whenever either date or period changes, from
-    // whichever value (new or existing) applies.
-    if (purchase_date !== undefined || warranty_months !== undefined) {
-      const effectivePurchase = purchase_date !== undefined ? purchase_date : before.purchase_date;
-      const effectiveMonths = warranty_months !== undefined ? parseInt(warranty_months, 10) : before.warranty_months;
-      if (purchase_date !== undefined) { sets.push('purchase_date = @purchase_date'); request.input('purchase_date', sql.Date, new Date(purchase_date)); }
-      if (warranty_months !== undefined) { sets.push('warranty_months = @warranty_months'); request.input('warranty_months', sql.Int, effectiveMonths); }
+    // A new period recomputes the expiry from the stored purchase date.
+    if (warranty_months !== undefined) {
+      const months = parseInt(warranty_months, 10);
+      sets.push('warranty_months = @warranty_months'); request.input('warranty_months', sql.Int, months);
       sets.push('expiry_date = @expiry_date');
-      request.input('expiry_date', sql.Date, addMonths(effectivePurchase, effectiveMonths));
+      request.input('expiry_date', sql.Date, addMonths(before.purchase_date, months));
     }
 
     if (sets.length === 0) return res.status(400).json({ error: 'Provide at least one field to update' });

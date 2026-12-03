@@ -444,8 +444,9 @@ class RasterLab {
       if (r.isRule || r.isCenter || !r.verticalRules) continue;
       final n = r.cells.length;
       if (n < 2) continue;
-      final list = need.putIfAbsent(n, () => List<double>.filled(n, 0.0));
-      for (var i = 1; i < n; i++) {
+      final list =
+          need.putIfAbsent(r.fitKey, () => List<double>.filled(n, 0.0));
+      for (var i = r.spread ? 0 : 1; i < n; i++) {
         final c = r.cells[i];
         if (c.text.isEmpty) continue;
         // Lay out unconstrained to get the single-line width of the text.
@@ -459,8 +460,24 @@ class RasterLab {
     var fits = true;
     final fitted = <int, List<double>>{};
     for (final e in need.entries) {
-      final n = e.key;
+      final n = e.value.length;
       final w = List<double>.filled(n, 0.0);
+      if (e.key < 0) {
+        // spread: every column content-sized, then all scaled to fill the
+        // width (or shrunk to it — values may then wrap).
+        for (var i = 0; i < n; i++) {
+          w[i] = e.value[i].ceilToDouble() +
+              _cellPadX * 2 * ss +
+              _cellSlackX * ss;
+        }
+        final sum = w.fold<double>(0, (a, b) => a + b);
+        if (sum > contentW) fits = false;
+        for (var i = 0; i < n; i++) {
+          w[i] *= contentW / sum;
+        }
+        fitted[e.key] = w;
+        continue;
+      }
       double sum = 0;
       for (var i = 1; i < n; i++) {
         w[i] = e.value[i].ceilToDouble() +
@@ -483,7 +500,7 @@ class RasterLab {
         }
       }
       w[0] = contentW - sum;
-      fitted[n] = w;
+      fitted[e.key] = w;
     }
     return (widths: fitted, fits: fits);
   }
@@ -605,7 +622,7 @@ class RasterLab {
       } else {
         // Multi-column: content-fitted pixel widths for ruled rows, otherwise
         // each cell gets widthFraction*contentW.
-        final widths = (r.verticalRules ? fitted[r.cells.length] : null) ??
+        final widths = (r.verticalRules ? fitted[r.fitKey] : null) ??
             [for (final c in r.cells) contentW * c.widthFraction];
         final ps = <ui.Paragraph>[];
         double maxH = 0;
@@ -1183,6 +1200,11 @@ class ReceiptRow {
   /// Opt-in so only the item table gets them — the header, bill-info and
   /// totals rows share the same [ReceiptRow.cols] plumbing but must stay clean.
   final bool verticalRules;
+
+  /// Ruled row whose columns are ALL content-sized, with the leftover width
+  /// shared in proportion — for a table with no name column to absorb it (the
+  /// GST Breakup). Fitted separately from same-width plain ruled tables.
+  final bool spread;
   const ReceiptRow._(this.cells,
       {this.size = 24,
       this.bold = false,
@@ -1190,6 +1212,7 @@ class ReceiptRow {
       this.isCenter = false,
       this.isRule = false,
       this.verticalRules = false,
+      this.spread = false,
       this.light = false,
       this.image,
       this.qr = false});
@@ -1216,9 +1239,18 @@ class ReceiptRow {
       ReceiptRow._(const [], isRule: true, bold: bold, light: light);
 
   factory ReceiptRow.cols(List<ReceiptCell> cells,
-          {double size = 24, bool bold = false, bool verticalRules = false}) =>
+          {double size = 24,
+          bool bold = false,
+          bool verticalRules = false,
+          bool spread = false}) =>
       ReceiptRow._(cells,
-          size: size, bold: bold, verticalRules: verticalRules);
+          size: size,
+          bold: bold,
+          verticalRules: verticalRules || spread,
+          spread: spread);
+
+  /// Key of this row's table in [RasterLab._fitRuledColumns]' result.
+  int get fitKey => spread ? -cells.length : cells.length;
 }
 
 /// Measured multi-column row (internal to _renderRows).

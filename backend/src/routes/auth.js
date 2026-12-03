@@ -86,8 +86,11 @@ function lockoutMs(failedAttempts) {
 // a wrong PIN and timing cannot tell the two apart.
 const DUMMY_PIN_HASH = bcrypt.hashSync('not-a-real-pin', 10);
 
-// POST /api/register
-router.post('/register', registerLimiter, registerAccountLimiter, async (req, res) => {
+// POST /api/register. Also mounted as POST /admin/api/accounts behind
+// requireAdmin (routes/admin.js): req.admin set = created by an admin, so the
+// OTP and terms checks are skipped. The owner never ticked a consent box.
+router.post('/register', registerLimiter, registerAccountLimiter, register);
+async function register(req, res) {
   const {
     business_name,
     address,
@@ -145,16 +148,17 @@ router.post('/register', registerLimiter, registerAccountLimiter, async (req, re
   // a client can never claim a version of its choosing. Builds before the
   // consent block send nothing — enforced only once REQUIRE_TERMS_ACCEPT=true,
   // same rollout as REQUIRE_REGISTER_OTP below.
-  const acceptedTerms = !!TERMS_VERSION && req.body.accept_terms === true;
-  if (TERMS_VERSION && !acceptedTerms && process.env.REQUIRE_TERMS_ACCEPT === 'true') {
+  const acceptedTerms = !req.admin && !!TERMS_VERSION && req.body.accept_terms === true;
+  if (!req.admin && TERMS_VERSION && !acceptedTerms && process.env.REQUIRE_TERMS_ACCEPT === 'true') {
     return res.status(400).json({ error: 'Please accept the Terms of Service to continue' });
   }
 
   // Proof that whoever is signing up controls owner_phone: the verified_token
-  // from POST /verify-otp (purpose 'register'). Apps before this change verify
-  // the OTP but never send the token, so it is enforced only once
-  // REQUIRE_REGISTER_OTP=true — flip it when those builds have aged out.
-  if (process.env.REQUIRE_REGISTER_OTP === 'true') {
+  // from POST /verify-otp (purpose 'register'). Always required — without it,
+  // anyone could register a business for any phone number by calling this
+  // endpoint directly, skipping the app's OTP screen. The admin "New Account"
+  // form (req.admin set) is the only caller allowed to skip it.
+  if (!req.admin) {
     let proof;
     try {
       proof = jwt.verify(String(req.body.verified_token || ''), OTP_SECRET);
@@ -334,7 +338,7 @@ router.post('/register', registerLimiter, registerAccountLimiter, async (req, re
     logger.error({ err }, 'Register error');
     return res.status(500).json({ error: 'Registration failed' });
   }
-});
+}
 
 // POST /api/send-otp
 // Sends a WhatsApp OTP to the given phone number.
@@ -782,3 +786,4 @@ router.post('/logout-all', requireAuth, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.register = register;
