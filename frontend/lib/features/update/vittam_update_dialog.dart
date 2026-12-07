@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/update/update_state.dart';
@@ -12,8 +15,8 @@ import '../../theme/app_theme.dart';
 /// gradient icon badge, app radii/spacing). Non-dismissible when the update
 /// is forced.
 ///
-/// "Update now" opens the Play Store on Android; on Windows it downloads the
-/// installer in place, shows progress and hands off to it (the app exits).
+/// "Update now" opens the Play Store on Android and the App Store on iOS; on
+/// Windows it downloads the installer in place, shows progress and hands off to it (the app exits).
 class VittamUpdateDialog extends StatefulWidget {
   // Must match android/app applicationId EXACTLY — Play Store package IDs are
   // case-sensitive, so a lowercase 'vittam' returns "item not found".
@@ -47,18 +50,30 @@ class _VittamUpdateDialogState extends State<VittamUpdateDialog> {
   bool get _isWindows =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
-  Future<void> _openPlayStore() async {
-    final uri = Uri.parse(
-      'https://play.google.com/store/apps/details?id=${VittamUpdateDialog.packageId}',
-    );
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  Future<void> _openStore() async {
+    var url =
+        'https://play.google.com/store/apps/details?id=${VittamUpdateDialog.packageId}';
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      // Apple's lookup returns our store page, so no numeric app id to keep.
+      url = 'https://apps.apple.com/in/search?term=Vittam';
+      try {
+        final res = await http
+            .get(Uri.parse(
+                'https://itunes.apple.com/lookup?bundleId=${VittamUpdateDialog.packageId}&country=in'))
+            .timeout(const Duration(seconds: 5));
+        url = jsonDecode(res.body)['results'][0]['trackViewUrl'] as String;
+      } catch (e) {
+        debugPrint('App Store lookup failed: $e');
+      }
+    }
+    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
   Future<void> _onUpdatePressed() async {
     final state = widget.state;
 
     if (!_isWindows || state.downloadUrl.isEmpty) {
-      await _openPlayStore();
+      await _openStore();
       if (mounted && !state.forceUpdate) Navigator.pop(context, true);
       return;
     }

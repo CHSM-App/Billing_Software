@@ -128,6 +128,11 @@ class _MainShellState extends ConsumerState<MainShell>
             session.storeEnabled &&
             _canDecideOnlineOrders(role)) {
           ref.read(onlineOrdersProvider.notifier).refreshSilently();
+          // A staff iPhone never touches the switches that ask, and iOS
+          // delivers nothing unasked. The OS shows the prompt only once.
+          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+            NotificationService.instance.requestPermission();
+          }
           // A COLD launch from tapping the notification: the tap was handled
           // during startup, before this shell existed to hear it.
           if (NotificationService.instance.consumeTap('online_order')) {
