@@ -60,11 +60,11 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyCn6v7DixsJXq145In6eGOWof7iXoMFM2s',
-    appId: '1:231979154689:ios:69ee9641bb762cb0fdaf00',
+    appId: '1:231979154689:ios:2996029aca7c0af7fdaf00',
     messagingSenderId: '231979154689',
     projectId: 'vittam-ffc4c',
     storageBucket: 'vittam-ffc4c.firebasestorage.app',
-    iosBundleId: 'com.example.frontend',
+    iosBundleId: 'com.vengurlatech.Vittam',
   );
 
   static const FirebaseOptions macos = FirebaseOptions(

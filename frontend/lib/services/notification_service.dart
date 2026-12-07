@@ -211,6 +211,8 @@ class NotificationService {
           .resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin>()
           ?.requestNotificationsPermission();
+      // iOS often has no push token until permission is granted.
+      await _uploadToken();
     } catch (e) {
       debugPrint('Notification permission request failed: $e');
     }
