@@ -106,10 +106,11 @@ class _VittamSplashScreenState extends ConsumerState<VittamSplashScreen>
   /// Reads the RC-driven update decision and shows [VittamUpdateDialog].
   /// Returns true if the app may proceed, false if a FORCED update blocks it.
   Future<bool> _remoteConfigGate() async {
-    // Android updates via the Play Store, Windows via the release installer.
-    // iOS/web/other desktop have no update path — skip the gate and open.
+    // Android updates via the Play Store, iOS via the App Store, Windows via
+    // the release installer. Web/other desktop have no update path — open.
     if (kIsWeb ||
         (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS &&
             defaultTargetPlatform != TargetPlatform.windows)) {
       return true;
     }
