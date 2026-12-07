@@ -8,8 +8,8 @@ import 'storage.dart';
 import 'models/models.dart' show ChargeSuggestion;
 import 'providers/connectivity_provider.dart';
 
-const String baseUrl = 'https://vittam.vengurlatech.com/api';
-// const String baseUrl = 'https://union-arabic-blessed-perception.trycloudflare.com/api';
+// const String baseUrl = 'https://vittam.vengurlatech.com/api';
+const String baseUrl = 'https://arts-seeker-functionality-priorities.trycloudflare.com/api';
 
 const String _genericApiErrorMessage = 'Something went wrong';
 
@@ -1176,8 +1176,12 @@ Future<Map<String, dynamic>> finalizeBill(String id,
     // Warranty details captured at billing time (migration 065) — e.g. a
     // tyre's vehicle KM reading. Covers settling a draft that was held
     // before these were typed in.
-    List<Map<String, String>>? warrantyExtraData}) async {
+    List<Map<String, String>>? warrantyExtraData,
+    // Back-dated sale time (temporary bill-date-picker build).
+    DateTime? finalizedAt}) async {
   final body = <String, dynamic>{
+    if (finalizedAt != null)
+      'finalized_at': finalizedAt.toUtc().toIso8601String(),
     if (paymentMode != null) 'payment_mode': paymentMode,
     if (payments != null) 'payments': payments,
     if (collect != null && collect.isNotEmpty)
@@ -1346,6 +1350,15 @@ Future<Map<String, dynamic>> getStockDaily(
 Future<Map<String, dynamic>> getItemProfit(
     {required String from, required String to}) async {
   final uri = Uri.parse('$baseUrl/reports/item-profit')
+      .replace(queryParameters: {'from': from, 'to': to});
+  return Map<String, dynamic>.from(_parse(await _authGet(uri)) as Map);
+}
+
+/// Any report page (backend routes/report_pages.js):
+/// { summary, series, rows } for [from]..[to].
+Future<Map<String, dynamic>> getReport(String name,
+    {required String from, required String to}) async {
+  final uri = Uri.parse('$baseUrl/reports/$name')
       .replace(queryParameters: {'from': from, 'to': to});
   return Map<String, dynamic>.from(_parse(await _authGet(uri)) as Map);
 }

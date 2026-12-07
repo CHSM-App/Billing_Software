@@ -84,7 +84,7 @@ async function logAdjustment(runner, businessId, target, oldStock, newStock) {
  * same batch, not a separate round trip.
  */
 const REDATE_SALE_SQL = `
-  DECLARE @at DATETIME2 = NULL;
+  DECLARE @at DATETIME2 = @sale_time;
   UPDATE stock_movements SET movement_date = ${BUSINESS_DATE_SQL}
   WHERE business_id = @business_id AND ref_id = @id AND movement_type = 'sale';`;
 

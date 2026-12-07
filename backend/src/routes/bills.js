@@ -126,10 +126,10 @@ function parsePayments(payments) {
 // would park an already-printed sale in the conflict screen.
 const SALE_TIME_SKEW_MS = 5 * 60 * 1000;
 const SALE_TIME_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
-function clientSaleTime(value, now = Date.now()) {
+function clientSaleTime(value, now = Date.now(), maxAgeMs = SALE_TIME_MAX_AGE_MS) {
   if (value === undefined || value === null) return null;
   const t = typeof value === 'string' ? Date.parse(value) : NaN;
-  if (Number.isFinite(t) && t <= now + SALE_TIME_SKEW_MS && t >= now - SALE_TIME_MAX_AGE_MS) {
+  if (Number.isFinite(t) && t <= now + SALE_TIME_SKEW_MS && t >= now - maxAgeMs) {
     return new Date(t);
   }
   logger.warn({ finalized_at: value }, 'ignoring implausible client finalized_at');
@@ -1608,7 +1608,7 @@ router.get('/:id', requireAuth, async (req, res) => {
 // Without a split, `mode` (or the draft's own mode) pays all of it. Returns
 // { row } like the single-mode UPDATE's OUTPUT, plus `creditPart` and
 // `collected`, or { status, error }.
-async function finalizeWithTenders(billId, businessId, userId, { mode, split, collections }) {
+async function finalizeWithTenders(billId, businessId, userId, { mode, split, collections, saleTime = null }) {
   const transaction = pool.transaction();
   await transaction.begin();
   const fail = async (status, error) => {
@@ -1672,9 +1672,10 @@ async function finalizeWithTenders(billId, businessId, userId, { mode, split, co
       .input('credit_collected', sql.Decimal(10, 2), collected > 0 ? collected : null)
       .input('finalized_by_user_id', sql.UniqueIdentifier, userId)
       .input('business_id', sql.UniqueIdentifier, businessId)
+      .input('sale_time', sql.DateTime2, saleTime)
       .query(`
         UPDATE bills
-        SET status = 'finalized', finalized_at = SYSUTCDATETIME(),
+        SET status = 'finalized', finalized_at = COALESCE(@sale_time, SYSUTCDATETIME()),
             finalized_by_user_id = @finalized_by_user_id,
             payment_mode = @payment_mode,
             payment_status = @payment_status, credit_amount = @credit_amount,
@@ -1766,7 +1767,10 @@ router.put('/:id/finalize', requireAuth, cashierOrOwner, async (req, res) => {
   // credit ledger all reported the wrong tender. Optional: callers that do not
   // send it keep the stored mode, which is what every offline-queued finalize
   // relies on.
-  const { payment_mode, payments, collect, warranty_extra_data } = req.body || {};
+  const { payment_mode, payments, collect, warranty_extra_data, finalized_at } = req.body || {};
+  // Optional back-dated sale time (bill-date-picker). Any past date; a future
+  // or unparseable one falls back to server time.
+  const saleTime = clientSaleTime(finalized_at, Date.now(), Infinity);
   if (payment_mode !== undefined && !validPaymentModes.includes(payment_mode)) {
     return res.status(400).json({ error: `payment_mode must be one of: ${validPaymentModes.join(', ')}` });
   }
@@ -1789,7 +1793,7 @@ router.put('/:id/finalize', requireAuth, cashierOrOwner, async (req, res) => {
     let takeHeld = false;
     if (split || collections.list.length) {
       tendered = await finalizeWithTenders(req.params.id, req.user.business_id,
-        req.user.user_id, { mode: payment_mode, split, collections: collections.list });
+        req.user.user_id, { mode: payment_mode, split, collections: collections.list, saleTime });
       if (tendered.error) return res.status(tendered.status).json({ error: tendered.error });
       finalizedRow = tendered.row;
       takeHeld = tendered.takeHeld;
@@ -1803,11 +1807,12 @@ router.put('/:id/finalize', requireAuth, cashierOrOwner, async (req, res) => {
         .input('business_id', sql.UniqueIdentifier, req.user.business_id)
         .input('payment_mode', sql.NVarChar(20), payment_mode ?? null)
         .input('finalized_by_user_id', sql.UniqueIdentifier, req.user.user_id)
+        .input('sale_time', sql.DateTime2, saleTime)
         .query(`
           UPDATE bills
           SET status = 'finalized',
               -- The sale date: a bill held for days is dated when settled.
-              finalized_at = SYSUTCDATETIME(),
+              finalized_at = COALESCE(@sale_time, SYSUTCDATETIME()),
               -- Who settled it — "Billed by" (the waiter who held it is the creator).
               finalized_by_user_id = @finalized_by_user_id,
               payment_mode = COALESCE(@payment_mode, payment_mode),

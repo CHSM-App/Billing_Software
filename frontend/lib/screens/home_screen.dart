@@ -216,6 +216,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // "saved & sent" snack instead of a "saved" snack queued ahead of it.
   bool _announceSave = true;
   bool _generatingBill = false;
+  // bill-date-picker (temporary): back-dated sale time; null = now.
+  DateTime? _billDateOverride;
   bool _savingDraft = false;
   bool _savingQuote = false;
   bool _draftLoaded = false;
@@ -1262,6 +1264,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _buildBillDateButton(),
           if (_onlinePaid > 0)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.space4),
@@ -1298,6 +1301,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ],
       ),
     );
+  }
+
+  /// bill-date-picker (temporary): tap to pick the bill's date & time,
+  /// long-press to go back to "now".
+  Widget _buildBillDateButton() {
+    final ml = MaterialLocalizations.of(context);
+    final at = _billDateOverride;
+    final label = at == null
+        ? 'Bill date: Now'
+        : 'Bill date: ${ml.formatCompactDate(at)} '
+            '${ml.formatTimeOfDay(TimeOfDay.fromDateTime(at))}';
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: _pickBillDate,
+        onLongPress: () => setState(() => _billDateOverride = null),
+        icon: const Icon(Icons.event, size: 18),
+        label: Text(label,
+            style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: at == null ? null : AppColors.error)),
+      ),
+    );
+  }
+
+  Future<void> _pickBillDate() async {
+    final now = DateTime.now();
+    final initial = _billDateOverride ?? now;
+    final date = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2000),
+      lastDate: now,
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+    );
+    if (time == null || !mounted) return;
+    var picked =
+        DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (picked.isAfter(now)) picked = now;
+    setState(() => _billDateOverride = picked);
   }
 
   /// One old credit bill: [✓] Bill 0007 · 05 Oct / due ₹500 · [collect ₹].
@@ -2401,6 +2448,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       }
       return;
     }
+    // bill-date-picker: back-dating goes through finalize, online only.
+    if (_billDateOverride != null) {
+      if (mounted) {
+        _showSnack('Connect to internet to back-date a bill', isError: true);
+      }
+      return;
+    }
     await _generateBillOffline(cart, onBillReady: onBillReady);
     unawaited(SyncService.instance.syncAll().then((_) {
       ref.invalidate(reportProvider);
@@ -3387,6 +3441,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   ///     PDF dialog closes, so a screen-local snackbar would never be seen.
   ///     [_showGlobalSnack] survives the pop.
   void _onBillSaved(Bill bill) {
+    // bill-date-picker: the next bill starts at "now" again.
+    if (mounted) setState(() => _billDateOverride = null);
     // Stock, history and (for a table order) the table's state all changed.
     _refreshAfterBill(bill);
     unawaited(_recordModeUse(bill));
@@ -3459,7 +3515,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             paymentMode: _paymentMode,
             payments: _splitPaymentsJson,
             collect: _collectMap,
-            warrantyExtraData: _warrantyExtraDataPayload);
+            warrantyExtraData: _warrantyExtraDataPayload,
+            finalizedAt: _billDateOverride);
       } else {
         final draft = await createBill({
           'items': _cartPayload,
@@ -3484,7 +3541,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             paymentMode: _paymentMode,
             payments: _splitPaymentsJson,
             collect: _collectMap,
-            warrantyExtraData: _warrantyExtraDataPayload);
+            warrantyExtraData: _warrantyExtraDataPayload,
+            finalizedAt: _billDateOverride);
       }
       // Old dues ticked for collection were paid off by the server in the
       // same transaction, and this bill carries them as "Prev. due" lines —

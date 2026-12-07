@@ -37,7 +37,7 @@ import 'raster_lab_screen.dart';
 import 'conflict_resolution_screen.dart';
 import 'customers_screen.dart';
 import 'history_screen.dart';
-import 'reports_screen.dart';
+import 'reports_hub_screen.dart';
 import 'vendor_bills_screen.dart';
 import 'expenses_screen.dart';
 import 'store_settings_screen.dart';
@@ -524,7 +524,7 @@ class _SettingsContentState extends State<_SettingsContent>
                         onTap: () => Navigator.push(
                           context,
                           MaterialPageRoute(
-                              builder: (_) => const ReportsScreen()),
+                              builder: (_) => const ReportsHubScreen()),
                         ),
                       ),
                       // Only when Vittam admin has the feature on for this

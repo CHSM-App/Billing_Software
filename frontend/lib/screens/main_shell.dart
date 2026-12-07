@@ -23,6 +23,7 @@ import 'kitchen_screen.dart';
 import 'warranty_screen.dart';
 import 'settings_screen.dart';
 import 'history_screen.dart';
+import 'reports_hub_screen.dart';
 import 'license_screen.dart';
 import 'login_screen.dart';
 import 'terms_accept_screen.dart';
@@ -495,6 +496,10 @@ class _MainShellState extends ConsumerState<MainShell>
       if (wide && userRole != 'server')
         NavItem(Icons.history_outlined, Icons.history, l10n.navHistory,
             const HistoryScreen()),
+      // Reports too, for the owner only (same as its Profile card).
+      if (wide && userRole == 'owner')
+        NavItem(Icons.bar_chart_outlined, Icons.bar_chart, l10n.navReports,
+            const ReportsHubScreen()),
       NavItem(Icons.person_outline, Icons.person, l10n.navProfile,
           const SettingsScreen()),
     ];

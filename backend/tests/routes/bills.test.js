@@ -1195,7 +1195,27 @@ describe('bill finalized date', () => {
       .put(`/api/bills/${BILL_ID}/finalize`)
       .set(authHeader());
     expect(res.status).toBe(200);
-    expect(mockRequest.query.mock.calls[0][0]).toMatch(/finalized_at = SYSUTCDATETIME\(\)/);
+    expect(mockRequest.query.mock.calls[0][0]).toMatch(/finalized_at = COALESCE\(@sale_time, SYSUTCDATETIME\(\)\)/);
+    expect(mockRequest.inputs.sale_time).toBeNull();
+  });
+
+  test.each([
+    ['two years back is kept', -2 * 365 * 24 * 3600e3, true],
+    ['a future time falls back to now', 3600e3, false],
+  ])('finalize with a back-dated finalized_at: %s', async (_name, offsetMs, kept) => {
+    mockRequest.query
+      .mockResolvedValueOnce({ recordset: [{ id: BILL_ID, table_id: null, bill_number: 'INV-0001' }], rowsAffected: [1] })
+      .mockResolvedValueOnce({ recordset: [sampleBill], rowsAffected: [1] })
+      .mockResolvedValueOnce({ recordset: [], rowsAffected: [0] });
+    const at = new Date(Date.now() + offsetMs);
+
+    const res = await request(app)
+      .put(`/api/bills/${BILL_ID}/finalize`)
+      .set(authHeader())
+      .send({ finalized_at: at.toISOString() });
+    expect(res.status).toBe(200);
+    if (kept) expect(mockRequest.inputs.sale_time).toEqual(at);
+    else expect(mockRequest.inputs.sale_time).toBeNull();
   });
 
   test('history filters and sorts by the finalize date, falling back to the order date', async () => {

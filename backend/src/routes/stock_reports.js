@@ -246,4 +246,4 @@ router.get('/item-profit', requireAuth, ownerOnly, async (req, res) => {
   }
 });
 
-module.exports = router;
+module.exports = Object.assign(router, { parseRange, ownerOnly });
