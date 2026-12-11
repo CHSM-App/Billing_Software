@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -25,7 +27,8 @@ import '../../services/realtime_service.dart';
 /// user resolves the block, and should navigate to the app shell.
 Future<Widget> resolveStartupDestination(
   WidgetRef ref, {
-  required void Function(LicenseStatus licenseStatus) onLicenseUnblocked,
+  required void Function(BuildContext context, LicenseStatus licenseStatus)
+      onLicenseUnblocked,
 }) async {
   // Reset any bills/drafts stuck in 'syncing' from a previous crash.
   // Housekeeping only — it must never decide where the user lands. When it
@@ -37,11 +40,6 @@ Future<Widget> resolveStartupDestination(
   } catch (e) {
     debugPrint('[STARTUP] offline cleanup skipped: $e');
   }
-
-  // checkReachable, not a plain 200-only health check: a 429 means the server
-  // ANSWERED, so the shop is online. Reading it as offline pushed a merely
-  // rate-limited till down the cached-license path for no reason.
-  final ok = await checkReachable();
 
   // Retry reading the session up to 3 times — SharedPreferences can return
   // empty on the first read after a cold boot or system-level app kill.
@@ -73,6 +71,26 @@ Future<Widget> resolveStartupDestination(
   // Wire connectivity notifier into api.dart
   final notifier = ref.read(connectivityProvider.notifier);
   setConnectivityNotifier(notifier);
+
+  // Fast path: a license verified recently enough is already cached, so open
+  // the app now instead of waiting on the network (a slow line held the splash
+  // for 15–40 s). MainShell runs the online check right after it opens and
+  // still blocks on whatever the server says. Grace / blocked / no cache take
+  // the online path below, as before.
+  final cached = await LicenseService.instance.checkCached();
+  if (cached.state == LicenseState.allowed) {
+    // Not awaited: only marks the app offline when the server is unreachable,
+    // so the first sale on a dead line saves offline instead of waiting 15 s.
+    unawaited(checkReachable().then((ok) {
+      if (!ok) notifier.markOffline();
+    }));
+    return MainShell(licenseStatus: cached);
+  }
+
+  // checkReachable, not a plain 200-only health check: a 429 means the server
+  // ANSWERED, so the shop is online. Reading it as offline pushed a merely
+  // rate-limited till down the cached-license path for no reason.
+  final ok = await checkReachable();
   if (!ok) notifier.markOffline();
 
   // --- License check ---
@@ -97,7 +115,7 @@ Future<Widget> resolveStartupDestination(
       licenseStatus.state == LicenseState.blockedDevice) {
     return LicenseBlockedScreen(
       reason: licenseStatus.state,
-      onUnblocked: () => onLicenseUnblocked(licenseStatus),
+      onUnblocked: onLicenseUnblocked,
     );
   }
 

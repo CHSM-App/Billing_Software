@@ -6,6 +6,17 @@ test('the shop note prints only when switched on', () => {
   expect(noteText(parse(normalize({ show_note: true, note: ' Free delivery ' }).value))).toBe('Free delivery');
 });
 
+test('pay after print is off until the owner switches it on', () => {
+  expect(parse(null).pay_after_print).toBe(false);
+  expect(parse(normalize({ pay_after_print: true }).value).pay_after_print).toBe(true);
+  expect(normalize({ pay_after_print: 'yes' }).error).toBeTruthy();
+});
+
+test('ask price on add is off until the owner switches it on', () => {
+  expect(parse(null).ask_price_on_add).toBe(false);
+  expect(parse(normalize({ ask_price_on_add: true }).value).ask_price_on_add).toBe(true);
+});
+
 describe('billSettings', () => {
   test('NULL / bad JSON → defaults (today\'s bill: everything on, bank off)', () => {
     for (const t of [null, '', 'not json', '[]', '42']) {

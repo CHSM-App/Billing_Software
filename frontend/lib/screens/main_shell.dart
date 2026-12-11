@@ -9,6 +9,7 @@ import '../api.dart' show setConnectivityNotifier;
 import '../providers.dart';
 import '../theme/app_theme.dart';
 import '../services/sync_service.dart';
+import '../services/bill_settings.dart';
 import '../services/license_service.dart';
 import '../services/realtime_service.dart';
 import '../services/notification_service.dart';
@@ -73,7 +74,12 @@ class _MainShellState extends ConsumerState<MainShell>
     // Legal terms: ask now if the check that led here already said so, and
     // again whenever ANY later license check (resume, Settings, …) says so.
     LicenseService.instance.termsRequired.addListener(_maybeAskTerms);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeAskTerms());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeAskTerms();
+      // Startup opens straight from the cached license (see
+      // resolveStartupDestination), so the online check happens here instead.
+      _recheckDeviceAccess();
+    });
     _railAnimController = AnimationController(
       duration: const Duration(milliseconds: 400),
       vsync: this,
@@ -218,6 +224,40 @@ class _MainShellState extends ConsumerState<MainShell>
       // next login.
       await ref.read(sessionProvider.notifier).refresh();
       if (!mounted) return;
+      // Billing Setup the check just synced from the owner.
+      ref.invalidate(billSettingsProvider);
+
+      // Token rejected and unrecoverable — going online won't fix it. Same as
+      // startup: back to login.
+      if (status.sessionInvalid) {
+        await ref.read(sessionProvider.notifier).clear();
+        if (!mounted) return;
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+          (_) => false,
+        );
+        return;
+      }
+
+      // Subscription expired/suspended/not yet active on the server. Startup
+      // no longer waits for this (it opens from cache), so enforce it here.
+      // blockedOffline is deliberately ignored: an unreachable server must
+      // never stop a till that is already billing.
+      if (status.state == LicenseState.blockedSubscription ||
+          status.state == LicenseState.blockedPending) {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(
+            builder: (_) => LicenseBlockedScreen(
+              reason: status.state,
+              onUnblocked: (ctx, s) => Navigator.of(ctx).pushReplacement(
+                MaterialPageRoute(builder: (_) => MainShell(licenseStatus: s)),
+              ),
+            ),
+          ),
+          (_) => false,
+        );
+        return;
+      }
 
       // The role this device is running as, versus the role the server says it
       // has right now. They differ when an owner changed it mid-session — and
@@ -257,7 +297,7 @@ class _MainShellState extends ConsumerState<MainShell>
           MaterialPageRoute(
             builder: (_) => LicenseBlockedScreen(
               reason: LicenseState.blockedDevice,
-              onUnblocked: () => Navigator.of(context).pushReplacement(
+              onUnblocked: (ctx, _) => Navigator.of(ctx).pushReplacement(
                 MaterialPageRoute(builder: (_) => const LoginScreen()),
               ),
             ),

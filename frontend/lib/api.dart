@@ -9,7 +9,7 @@ import 'models/models.dart' show ChargeSuggestion;
 import 'providers/connectivity_provider.dart';
 
 const String baseUrl = 'https://vittam.vengurlatech.com/api';
-// const String baseUrl = 'https://arts-seeker-functionality-priorities.trycloudflare.com/api';
+// const String baseUrl = 'https://later-stocks-colorado-easter.trycloudflare.com/api';
 
 const String _genericApiErrorMessage = 'Something went wrong';
 
@@ -1176,12 +1176,8 @@ Future<Map<String, dynamic>> finalizeBill(String id,
     // Warranty details captured at billing time (migration 065) — e.g. a
     // tyre's vehicle KM reading. Covers settling a draft that was held
     // before these were typed in.
-    List<Map<String, String>>? warrantyExtraData,
-    // Back-dated sale time (temporary bill-date-picker build).
-    DateTime? finalizedAt}) async {
+    List<Map<String, String>>? warrantyExtraData}) async {
   final body = <String, dynamic>{
-    if (finalizedAt != null)
-      'finalized_at': finalizedAt.toUtc().toIso8601String(),
     if (paymentMode != null) 'payment_mode': paymentMode,
     if (payments != null) 'payments': payments,
     if (collect != null && collect.isNotEmpty)
@@ -1196,6 +1192,12 @@ Future<Map<String, dynamic>> finalizeBill(String id,
     Uri.parse('$baseUrl/bills/$id/finalize'),
     body: body.isEmpty ? null : jsonEncode(body),
   ));
+}
+
+/// Pay after print: the draft's bill was printed without a payment mode and
+/// handed over. Its table shows as billed until it is finalized.
+Future<Map<String, dynamic>> markBillPrinted(String id) async {
+  return _parse(await _authPut(Uri.parse('$baseUrl/bills/$id/mark-printed')));
 }
 
 Future<Map<String, dynamic>> addItemsToBill(String id, List<Map<String, dynamic>> items) async {

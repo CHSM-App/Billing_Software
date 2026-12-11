@@ -1,0 +1,145 @@
+diff --git a/backend/src/routes/bills.js b/backend/src/routes/bills.js
+index c319ad65..c8a9222a 100644
+--- a/backend/src/routes/bills.js
++++ b/backend/src/routes/bills.js
+@@ -1948,12 +1948,18 @@ router.put('/:id/mark-printed', requireAuth, async (req, res) => {
+     }
+     const tableId = result.recordset[0].table_id;
+     if (tableId) {
++      // Only while the bill is still open: a finalize landing between the two
++      // statements has already freed the table, and 'billed' with no bill
++      // would block QR orders on it.
+       await pool.request()
++        .input('id', sql.UniqueIdentifier, req.params.id)
+         .input('table_id', sql.UniqueIdentifier, tableId)
+         .input('business_id', sql.UniqueIdentifier, req.user.business_id)
+         .query(`
+           UPDATE tables SET status = 'billed'
+           WHERE id = @table_id AND business_id = @business_id
++            AND EXISTS (SELECT 1 FROM bills
++                        WHERE id = @id AND business_id = @business_id AND status = 'draft')
+         `);
+     }
+     broadcast(req.user.business_id, { type: tableId ? 'tables' : 'drafts' });
+diff --git a/backend/tests/routes/pay_after_print.test.js b/backend/tests/routes/pay_after_print.test.js
+index cc1ae0bc..7d5d5424 100644
+--- a/backend/tests/routes/pay_after_print.test.js
++++ b/backend/tests/routes/pay_after_print.test.js
+@@ -47,6 +47,8 @@ describe('PUT /api/bills/:id/mark-printed', () => {
+     expect(sqlOf(0)).toMatch(/printed_at = SYSUTCDATETIME\(\)/);
+     expect(sqlOf(0)).toMatch(/status = 'draft'/);
+     expect(sqlOf(1)).toMatch(/UPDATE tables SET status = 'billed'/);
++    // A finalize in between must not leave the table billed with no bill.
++    expect(sqlOf(1)).toMatch(/EXISTS[\s\S]*status = 'draft'/);
+     expect(res.body.printed_at).toBeTruthy();
+   });
+ 
+diff --git a/frontend/lib/l10n/app_en.arb b/frontend/lib/l10n/app_en.arb
+index 9f928910..42b665a4 100644
+--- a/frontend/lib/l10n/app_en.arb
++++ b/frontend/lib/l10n/app_en.arb
+@@ -496,6 +496,7 @@
+   "billingPayLaterShort": "Bill",
+   "billingPrintPayLater": "Print bill, take payment later",
+   "billingPayLaterOffline": "Printing a bill to pay later needs internet.",
++  "billingPayLaterNotPrinted": "Order saved, but the bill was not printed. Open it again and tap Bill.",
+   "openOrdersPrintedAwaitingPayment": "Bill printed · awaiting payment",
+   "billingSettleAmount": "Settle {amount}",
+   "@billingSettleAmount": { "placeholders": { "amount": { "type": "String" } } },
+diff --git a/frontend/lib/l10n/app_localizations.dart b/frontend/lib/l10n/app_localizations.dart
+index 66f07568..92af515f 100644
+--- a/frontend/lib/l10n/app_localizations.dart
++++ b/frontend/lib/l10n/app_localizations.dart
+@@ -2762,6 +2762,12 @@ abstract class AppLocalizations {
+   /// **'Printing a bill to pay later needs internet.'**
+   String get billingPayLaterOffline;
+ 
++  /// No description provided for @billingPayLaterNotPrinted.
++  ///
++  /// In en, this message translates to:
++  /// **'Order saved, but the bill was not printed. Open it again and tap Bill.'**
++  String get billingPayLaterNotPrinted;
++
+   /// No description provided for @openOrdersPrintedAwaitingPayment.
+   ///
+   /// In en, this message translates to:
+diff --git a/frontend/lib/l10n/app_localizations_en.dart b/frontend/lib/l10n/app_localizations_en.dart
+index c7e28150..9ed3f27e 100644
+--- a/frontend/lib/l10n/app_localizations_en.dart
++++ b/frontend/lib/l10n/app_localizations_en.dart
+@@ -1490,6 +1490,10 @@ class AppLocalizationsEn extends AppLocalizations {
+   String get billingPayLaterOffline =>
+       'Printing a bill to pay later needs internet.';
+ 
++  @override
++  String get billingPayLaterNotPrinted =>
++      'Order saved, but the bill was not printed. Open it again and tap Bill.';
++
+   @override
+   String get openOrdersPrintedAwaitingPayment =>
+       'Bill printed · awaiting payment';
+diff --git a/frontend/lib/l10n/app_localizations_mr.dart b/frontend/lib/l10n/app_localizations_mr.dart
+index 855cf5fc..007e600d 100644
+--- a/frontend/lib/l10n/app_localizations_mr.dart
++++ b/frontend/lib/l10n/app_localizations_mr.dart
+@@ -1486,6 +1486,10 @@ class AppLocalizationsMr extends AppLocalizations {
+   String get billingPayLaterOffline =>
+       'नंतर पैसे घेण्यासाठी बिल प्रिंट करायला इंटरनेट हवे.';
+ 
++  @override
++  String get billingPayLaterNotPrinted =>
++      'ऑर्डर सेव्ह झाली, पण बिल प्रिंट झाले नाही. ऑर्डर पुन्हा उघडून \'बिल\' दाबा.';
++
+   @override
+   String get openOrdersPrintedAwaitingPayment => 'बिल दिले · पैसे बाकी';
+ 
+diff --git a/frontend/lib/l10n/app_mr.arb b/frontend/lib/l10n/app_mr.arb
+index 5238c023..63e26da2 100644
+--- a/frontend/lib/l10n/app_mr.arb
++++ b/frontend/lib/l10n/app_mr.arb
+@@ -496,6 +496,7 @@
+   "billingPayLaterShort": "बिल",
+   "billingPrintPayLater": "बिल प्रिंट करा, पैसे नंतर घ्या",
+   "billingPayLaterOffline": "नंतर पैसे घेण्यासाठी बिल प्रिंट करायला इंटरनेट हवे.",
++  "billingPayLaterNotPrinted": "ऑर्डर सेव्ह झाली, पण बिल प्रिंट झाले नाही. ऑर्डर पुन्हा उघडून 'बिल' दाबा.",
+   "openOrdersPrintedAwaitingPayment": "बिल दिले · पैसे बाकी",
+   "billingSettleAmount": "{amount} घ्या",
+   "@billingSettleAmount": { "placeholders": { "amount": { "type": "String" } } },
+diff --git a/frontend/lib/screens/home_screen.dart b/frontend/lib/screens/home_screen.dart
+index aecfb596..6264bc00 100644
+--- a/frontend/lib/screens/home_screen.dart
++++ b/frontend/lib/screens/home_screen.dart
+@@ -2396,11 +2396,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+     unawaited(_rememberUsedCharges());
+     final tableId = widget.tableId;
+     try {
+-      final saved = await _sendDraft();
+-      final bill = Bill.fromJson(await markBillPrinted(saved['id'] as String));
++      final Map<String, dynamic> saved;
++      try {
++        saved = await _sendDraft();
++      } catch (e) {
++        // Nothing new on the server — the cart stays for a retry.
++        final msg = e is ApiException ? e.message : l10n.billingSaveFailed;
++        if (mounted) _showSnack(msg, isError: true);
++        return;
++      }
++      // The draft exists now. From here the cart must not stay on screen: a
++      // second tap would create a second draft (a duplicate order). If marking
++      // it printed fails, it is left a plain held order to reopen and print.
++      Bill? bill;
++      try {
++        bill = Bill.fromJson(await markBillPrinted(saved['id'] as String));
++      } catch (_) {}
+       NotificationService.instance.pingKitchen();
+       if (!mounted) return;
+-      await _autoPrint(bill);
++      if (bill != null) {
++        await _autoPrint(bill);
++      } else {
++        _showSnack(l10n.billingPayLaterNotPrinted, isError: true);
++      }
++      bill ??= Bill.fromJson(saved);
+       if (!mounted) return;
+       if (tableId != null) {
+         final tables = ref.read(tablesProvider.notifier);

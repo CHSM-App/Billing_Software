@@ -216,8 +216,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // "saved & sent" snack instead of a "saved" snack queued ahead of it.
   bool _announceSave = true;
   bool _generatingBill = false;
-  // bill-date-picker (temporary): back-dated sale time; null = now.
-  DateTime? _billDateOverride;
   bool _savingDraft = false;
   bool _savingQuote = false;
   bool _draftLoaded = false;
@@ -1264,7 +1262,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildBillDateButton(),
           if (_onlinePaid > 0)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.space4),
@@ -1301,50 +1298,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ],
       ),
     );
-  }
-
-  /// bill-date-picker (temporary): tap to pick the bill's date & time,
-  /// long-press to go back to "now".
-  Widget _buildBillDateButton() {
-    final ml = MaterialLocalizations.of(context);
-    final at = _billDateOverride;
-    final label = at == null
-        ? 'Bill date: Now'
-        : 'Bill date: ${ml.formatCompactDate(at)} '
-            '${ml.formatTimeOfDay(TimeOfDay.fromDateTime(at))}';
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton.icon(
-        onPressed: _pickBillDate,
-        onLongPress: () => setState(() => _billDateOverride = null),
-        icon: const Icon(Icons.event, size: 18),
-        label: Text(label,
-            style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: at == null ? null : AppColors.error)),
-      ),
-    );
-  }
-
-  Future<void> _pickBillDate() async {
-    final now = DateTime.now();
-    final initial = _billDateOverride ?? now;
-    final date = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime(2000),
-      lastDate: now,
-    );
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(initial),
-    );
-    if (time == null || !mounted) return;
-    var picked =
-        DateTime(date.year, date.month, date.day, time.hour, time.minute);
-    if (picked.isAfter(now)) picked = now;
-    setState(() => _billDateOverride = picked);
   }
 
   /// One old credit bill: [✓] Bill 0007 · 05 Oct / due ₹500 · [collect ₹].
@@ -1856,10 +1809,89 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           : await _pickScannedSize(item);
       if (variant == null || !mounted) return;
     }
-    _cartChange(
-      CartNotifier.keyFor(item.id, variant?.id),
-      () => ref.read(cartProvider.notifier).addItem(item, variant: variant),
+    _addItemAsking(item, variant);
+  }
+
+  /// Add one unit — or, with Billing Setup's "Ask price when adding an item"
+  /// on (hotels whose rates change per order), ask price + qty first. An item
+  /// already on the bill opens with its current price and qty, and the box
+  /// SETS them. The price lands as the line's override, like the order-card
+  /// editor, so staff locked out of price edits only get the qty.
+  Future<void> _addItemAsking(Item item, ItemVariant? variant) async {
+    final key = CartNotifier.keyFor(item.id, variant?.id);
+    final cart = ref.read(cartProvider.notifier);
+    if (ref.read(billSettingsProvider).valueOrNull?.askPriceOnAdd != true) {
+      _cartChange(key, () => cart.addItem(item, variant: variant));
+      return;
+    }
+    final line = ref.read(cartProvider).where((e) => e.key == key).firstOrNull;
+    final listPrice =
+        ref.read(selectedPriceListProvider)?.priceFor(item, variant);
+    final price = line?.effectivePrice ??
+        listPrice ?? variant?.price ?? item.price ?? 0;
+    final canEdit = ref.read(canEditPricesProvider);
+    final priceCtrl = TextEditingController(text: _trimQty(price));
+    final qtyCtrl = TextEditingController(text: _trimQty(line?.quantity ?? 1));
+    final l10n = context.l10n;
+    final result = await showDialog<(double, double)>(
+      context: context,
+      builder: (ctx) {
+        void submit() {
+          final p = double.tryParse(priceCtrl.text.trim());
+          final q = double.tryParse(qtyCtrl.text.trim());
+          if (p == null || p < 0 || q == null || q <= 0) return;
+          Navigator.pop(ctx, (p, q));
+        }
+
+        return AlertDialog(
+          title: Text(variant == null
+              ? item.name
+              : '${item.name} (${variant.label})'),
+          content: SizedBox(
+            width: 320,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                controller: priceCtrl,
+                enabled: canEdit,
+                autofocus: canEdit,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                    labelText: l10n.billingColPrice, prefixText: '₹'),
+                onSubmitted: (_) => submit(),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: qtyCtrl,
+                autofocus: !canEdit,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: l10n.billingColQty),
+                onSubmitted: (_) => submit(),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(l10n.commonCancel)),
+            FilledButton(onPressed: submit, child: Text(l10n.commonAdd)),
+          ],
+        );
+      },
     );
+    if (result == null || !mounted) return;
+    final (p, q) = result;
+    _cartChange(key, () {
+      if (line == null) cart.addItem(item, variant: variant);
+      cart.setQty(key, q);
+      final e = ref.read(cartProvider).firstWhere((e) => e.key == key);
+      // Unchanged price keeps the line on its price list.
+      if ((p - e.effectivePrice).abs() >= 0.005) {
+        cart.setLineOverride(key,
+            price: p, pct: e.discountPct, amt: e.discountAmt);
+      }
+    });
   }
 
   /// Size chooser for a scan that named a sized item but not a size. A tap
@@ -2198,24 +2230,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (_savingDraft) return; // guard against a double-tap before we pop
     setState(() => _savingDraft = true);
 
-    // Snapshot everything the network call needs before we close the screen.
-    final payload = _cartPayload;
-    final activeBillId = widget.activeBillId;
+    // Started NOW, while the cart and fields are still here — the root tab
+    // clears them below. Awaited in the background block.
+    final save = _sendDraft();
     final tableId = widget.tableId;
-    // Persist any customer details entered on the draft so they survive the
-    // save and pre-fill when the order is reopened.
-    final customerName = _customerNameController.text.trim().nullIfEmpty;
-    final customerPhone = _customerPhoneController.text.trim().nullIfEmpty;
-    final customerAddress = _customerAddress;
-    final customerGstin = _customerGstin;
-    // Persist the discount too, so reopening the draft keeps it (was previously
-    // dropped — the draft saved with no discount).
-    final discountAmount =
-        double.tryParse(_discountAmtController.text.trim()) ?? 0.0;
-    // Additional charges likewise — always sent on an edit so that removing
-    // every charge clears them on the draft rather than leaving stale ones.
-    final additionalCharges = _chargesPayload();
-    final priceListId = _priceListId;
     // Capture the notifiers NOW. After Navigator.pop this ConsumerState is
     // disposed and its `ref` becomes defunct — using it for the background
     // reconcile would silently no-op (this was why the table never updated).
@@ -2228,7 +2246,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // list reconciles with the server when it returns. This removes the
     // save→close→refresh wait the user was seeing.
     if (tableId != null) {
-      tablesNotifier.applyDraftSaved(tableId, billId: activeBillId);
+      tablesNotifier.applyDraftSaved(tableId, billId: widget.activeBillId);
     }
     _showSnack(_parkedMessage(l10n, online: true));
     if (widget.onBillDone != null) {
@@ -2240,18 +2258,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       // Root Billing tab in the shell (nothing to pop). Saving from here creates
       // a table-less "open order": clear the cart so the screen is ready for the
       // next order, and let the Open Orders tab surface the saved draft.
-      ref.read(cartProvider.notifier).clear();
-      // The customer belongs to the draft that was just parked, not to whatever
-      // is rung up next. Left behind, the next walk-in's bill quietly inherited
-      // the previous customer's name and phone — and with it their receipt and,
-      // on a credit sale, their udhaari. The offline branch above has always
-      // cleared these; this one did not.
-      _customerNameController.clear();
-      _customerPhoneController.clear();
-      _clearCustomerExtras();
-      _discountPctController.clear();
-      _discountAmtController.clear();
-      _clearCharges();
+      _clearParkedCart();
       // This screen stays alive (nothing was popped), so reset the saving flag
       // ourselves — otherwise the park-order FAB spins forever.
       if (mounted) setState(() => _savingDraft = false);
@@ -2262,35 +2269,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // disposal after the pop above.
     unawaited(() async {
       try {
-        final Map<String, dynamic> result;
-        if (activeBillId != null) {
-          result = await updateBillItems(
-            activeBillId,
-            payload,
-            customerName: customerName,
-            customerPhone: customerPhone,
-            customerAddress: customerAddress,
-            customerGstin: customerGstin,
-            discountAmount: discountAmount,
-            additionalCharges: additionalCharges,
-            priceListId: priceListId,
-          );
-        } else {
-          result = await createBill({
-            'items': payload,
-            'table_id': tableId,
-            'payment_mode': _draftMode,
-            'status': 'draft',
-            'price_list_id': priceListId,
-            if (customerName != null) 'customer_name': customerName,
-            if (customerPhone != null) 'customer_phone': customerPhone,
-            if (customerAddress != null) 'customer_address': customerAddress,
-            if (customerGstin != null) 'customer_gstin': customerGstin,
-            if (discountAmount > 0) 'discount_amount': discountAmount,
-            if (additionalCharges.isNotEmpty)
-              'additional_charges': additionalCharges,
-          });
-        }
+        final result = await save;
         // The draft is now on the server — nudge the Kitchen screen to refresh
         // so this order appears immediately, without waiting on an FCM push.
         NotificationService.instance.pingKitchen();
@@ -2321,6 +2300,144 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         _showGlobalSnack(msg, isError: true);
       }
     }());
+  }
+
+  /// Saves the cart as a draft on the server: updates the reopened one, else
+  /// creates it. Everything is read before the first await, so callers may
+  /// clear the cart right after calling this.
+  Future<Map<String, dynamic>> _sendDraft() async {
+    final payload = _cartPayload;
+    final activeBillId = widget.activeBillId;
+    // Persist any customer details entered on the draft so they survive the
+    // save and pre-fill when the order is reopened.
+    final customerName = _customerNameController.text.trim().nullIfEmpty;
+    final customerPhone = _customerPhoneController.text.trim().nullIfEmpty;
+    final customerAddress = _customerAddress;
+    final customerGstin = _customerGstin;
+    // Persist the discount too, so reopening the draft keeps it (was previously
+    // dropped — the draft saved with no discount).
+    final discountAmount =
+        double.tryParse(_discountAmtController.text.trim()) ?? 0.0;
+    // Additional charges likewise — always sent on an edit so that removing
+    // every charge clears them on the draft rather than leaving stale ones.
+    final additionalCharges = _chargesPayload();
+    final priceListId = _priceListId;
+    if (activeBillId != null) {
+      return updateBillItems(
+        activeBillId,
+        payload,
+        customerName: customerName,
+        customerPhone: customerPhone,
+        customerAddress: customerAddress,
+        customerGstin: customerGstin,
+        discountAmount: discountAmount,
+        additionalCharges: additionalCharges,
+        priceListId: priceListId,
+      );
+    }
+    return createBill({
+      'items': payload,
+      'table_id': widget.tableId,
+      'payment_mode': _draftMode,
+      'status': 'draft',
+      'price_list_id': priceListId,
+      if (customerName != null) 'customer_name': customerName,
+      if (customerPhone != null) 'customer_phone': customerPhone,
+      if (customerAddress != null) 'customer_address': customerAddress,
+      if (customerGstin != null) 'customer_gstin': customerGstin,
+      if (discountAmount > 0) 'discount_amount': discountAmount,
+      if (additionalCharges.isNotEmpty)
+        'additional_charges': additionalCharges,
+    });
+  }
+
+  /// Root Billing tab, after parking: the next order starts clean.
+  void _clearParkedCart() {
+    ref.read(cartProvider.notifier).clear();
+    // The customer belongs to the draft that was just parked, not to whatever
+    // is rung up next. Left behind, the next walk-in's bill quietly inherited
+    // the previous customer's name and phone — and with it their receipt and,
+    // on a credit sale, their udhaari. The offline branch above has always
+    // cleared these; this one did not.
+    _customerNameController.clear();
+    _customerPhoneController.clear();
+    _clearCustomerExtras();
+    _discountPctController.clear();
+    _discountAmtController.clear();
+    _clearCharges();
+  }
+
+  /// Pay after print (Billing Setup): save the cart as a draft, print it with
+  /// no payment line and hand it to the customer. The draft stays open — its
+  /// table shows as billed — and is settled later from the table / Open
+  /// Orders with whatever the customer actually pays by. Online only: the
+  /// printed bill needs its real bill number.
+  Future<void> _printPayLater({required bool inSheet}) async {
+    final l10n = context.l10n;
+    if (_blockedUnsyncedLocalDraft()) return;
+    final cart = ref.read(cartProvider);
+    if (cart.isEmpty) {
+      _showSnack(l10n.billingAddAtLeastOneItemFirst, isError: true);
+      return;
+    }
+    if (!_validateCustomerPhone() || !_validateCharges()) return;
+    if (!ref.read(connectivityProvider)) {
+      _showSnack(l10n.billingPayLaterOffline, isError: true);
+      return;
+    }
+    // Nothing to hand over without a slip — don't mark the table billed.
+    if (!ref.read(printReadyProvider)) {
+      _showSnack(l10n.billingPrinterNotConnected, isError: true);
+      return;
+    }
+    if (_savingDraft) return;
+    if (inSheet) Navigator.pop(context);
+    setState(() => _savingDraft = true);
+    unawaited(_rememberUsedCharges());
+    final tableId = widget.tableId;
+    try {
+      final Map<String, dynamic> saved;
+      try {
+        saved = await _sendDraft();
+      } catch (e) {
+        // Nothing new on the server — the cart stays for a retry.
+        final msg = e is ApiException ? e.message : l10n.billingSaveFailed;
+        if (mounted) _showSnack(msg, isError: true);
+        return;
+      }
+      // The draft exists now. From here the cart must not stay on screen: a
+      // second tap would create a second draft (a duplicate order). If marking
+      // it printed fails, it is left a plain held order to reopen and print.
+      Bill? bill;
+      try {
+        bill = Bill.fromJson(await markBillPrinted(saved['id'] as String));
+      } catch (_) {}
+      NotificationService.instance.pingKitchen();
+      if (!mounted) return;
+      if (bill != null) {
+        await _autoPrint(bill);
+      } else {
+        _showSnack(l10n.billingPayLaterNotPrinted, isError: true);
+      }
+      bill ??= Bill.fromJson(saved);
+      if (!mounted) return;
+      if (tableId != null) {
+        final tables = ref.read(tablesProvider.notifier);
+        tables.applyDraftSaved(tableId, bill: bill);
+        unawaited(tables.refreshSilently());
+      } else {
+        unawaited(ref.read(openDraftsProvider.notifier).refreshSilently());
+      }
+      if (widget.onBillDone == null && !Navigator.canPop(context)) {
+        _clearParkedCart();
+      }
+      _navigateAfterBill();
+    } catch (e) {
+      final msg = e is ApiException ? e.message : l10n.billingSaveFailed;
+      if (mounted) _showSnack(msg, isError: true);
+    } finally {
+      if (mounted) setState(() => _savingDraft = false);
+    }
   }
 
   /// A reopened draft whose id is still a local queue id ("LOCAL-…") has not
@@ -2445,13 +2562,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (_collectTotal > 0) {
       if (mounted) {
         _showSnack(context.l10n.billingCollectNeedsInternet, isError: true);
-      }
-      return;
-    }
-    // bill-date-picker: back-dating goes through finalize, online only.
-    if (_billDateOverride != null) {
-      if (mounted) {
-        _showSnack('Connect to internet to back-date a bill', isError: true);
       }
       return;
     }
@@ -3441,8 +3551,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   ///     PDF dialog closes, so a screen-local snackbar would never be seen.
   ///     [_showGlobalSnack] survives the pop.
   void _onBillSaved(Bill bill) {
-    // bill-date-picker: the next bill starts at "now" again.
-    if (mounted) setState(() => _billDateOverride = null);
     // Stock, history and (for a table order) the table's state all changed.
     _refreshAfterBill(bill);
     unawaited(_recordModeUse(bill));
@@ -3515,8 +3623,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             paymentMode: _paymentMode,
             payments: _splitPaymentsJson,
             collect: _collectMap,
-            warrantyExtraData: _warrantyExtraDataPayload,
-            finalizedAt: _billDateOverride);
+            warrantyExtraData: _warrantyExtraDataPayload);
       } else {
         final draft = await createBill({
           'items': _cartPayload,
@@ -3541,8 +3648,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             paymentMode: _paymentMode,
             payments: _splitPaymentsJson,
             collect: _collectMap,
-            warrantyExtraData: _warrantyExtraDataPayload,
-            finalizedAt: _billDateOverride);
+            warrantyExtraData: _warrantyExtraDataPayload);
       }
       // Old dues ticked for collection were paid off by the server in the
       // same transaction, and this bill carries them as "Prev. due" lines —
@@ -4930,8 +5036,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 if (item.hasVariants) {
                   _toggleVariantItem(item);
                 } else {
-                  _cartChange(CartNotifier.keyFor(item.id),
-                      () => ref.read(cartProvider.notifier).addItem(item));
+                  _addItemAsking(item, null);
                 }
               },
               onDecrement: (item) {
@@ -4961,11 +5066,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       () => ref.read(cartProvider.notifier).setQty(key, qty));
                 }
               },
-              onVariantAdd: (item, v) => _cartChange(
-                  CartNotifier.keyFor(item.id, v.id),
-                  () => ref
-                      .read(cartProvider.notifier)
-                      .addItem(item, variant: v)),
+              onVariantAdd: (item, v) => _addItemAsking(item, v),
               onVariantDelta: (item, v, delta) => _cartChange(
                   CartNotifier.keyFor(item.id, v.id),
                   () => ref
@@ -5063,6 +5164,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       // saves them but cannot finalize or take payment — hide the finalize
       // (WhatsApp/Print) actions.
       final canFinalize = ref.watch(userRoleProvider) != 'server';
+      // Billing Setup's "pay after print": adds the print-now-pay-later action.
+      final payAfterPrint =
+          ref.watch(billSettingsProvider).valueOrNull?.payAfterPrint ?? false;
       // Printer reachability no longer changes any label here — it only picks
       // which finish the default settle runs, read at that moment in _settle.
       // Still watched so the settle menu's print row reflects a printer that
@@ -5942,6 +6046,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                               ? null
                               : () => _park(inSheet: inSheet),
                         ),
+                        // Pay after print — like Hold it takes no money, but
+                        // prints the bill to hand over first.
+                        if (payAfterPrint) ...[
+                          const SizedBox(width: AppSpacing.space8),
+                          IconAction(
+                            icon: Icons.receipt_long_outlined,
+                            caption: l10n.billingPayLaterShort,
+                            color: AppColors.info,
+                            tooltip: l10n.billingPrintPayLater,
+                            onPressed: (cart.isEmpty || _savingDraft)
+                                ? null
+                                : () => _printPayLater(inSheet: inSheet),
+                          ),
+                        ],
                         // A quote, not a sale — like Hold, it takes no money.
                         if (ref.watch(quotationsEnabledProvider)) ...[
                           const SizedBox(width: AppSpacing.space8),
@@ -5994,7 +6112,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                 : () => _settle(actionRow, inSheet: inSheet, withReceipt: false),
                           ),
                         ),
-                      ] else
+                      ] else ...[
+                        // A captain may print the table's bill too: it takes
+                        // no money, the cashier settles it later.
+                        if (payAfterPrint) ...[
+                          IconAction(
+                            icon: Icons.receipt_long_outlined,
+                            caption: l10n.billingPayLaterShort,
+                            color: AppColors.info,
+                            tooltip: l10n.billingPrintPayLater,
+                            onPressed: (cart.isEmpty || _savingDraft)
+                                ? null
+                                : () => _printPayLater(inSheet: inSheet),
+                          ),
+                          const SizedBox(width: AppSpacing.space8),
+                        ],
                         // Captain: parking is the only thing they can do, so it
                         // gets its full label and the whole width.
                         Expanded(
@@ -6008,6 +6140,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                 : () => _park(inSheet: inSheet),
                           ),
                         ),
+                      ],
                     ],
                   ))),
                   if (canFinalize)

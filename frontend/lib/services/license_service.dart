@@ -133,6 +133,11 @@ class LicenseService {
     return await _checkOffline();
   }
 
+  /// The cached license only — no network. Startup opens straight into the app
+  /// on `allowed` and leaves the online check to the shell; anything else goes
+  /// through [check]. Never throws (see [_checkOffline]).
+  Future<LicenseStatus> checkCached() => _checkOffline();
+
   // Last error message — shown on the blocked screen when online check fails
   String? lastOnlineError;
 

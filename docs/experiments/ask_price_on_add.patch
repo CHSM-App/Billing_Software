@@ -1,0 +1,287 @@
+diff --git a/backend/src/billSettings.js b/backend/src/billSettings.js
+index 02d5f46e..603ed35d 100644
+--- a/backend/src/billSettings.js
++++ b/backend/src/billSettings.js
+@@ -41,6 +41,10 @@ const FLAGS = {
+   // with whatever the customer actually pays by. Off: most shops bill and
+   // collect in one step, and the extra button would only confuse them.
+   pay_after_print: false,
++  // Ask price + qty when an item is added: hotels whose rates change per
++  // order. The typed price is the line's price_override, so a cashier the
++  // owner locked out of price edits still bills at catalog.
++  ask_price_on_add: false,
+ };
+ 
+ // The shop-wide note printed on every bill ("Free delivery above Rs.500").
+diff --git a/backend/tests/unit/billSettings.test.js b/backend/tests/unit/billSettings.test.js
+index b3b1b38f..2a4e963b 100644
+--- a/backend/tests/unit/billSettings.test.js
++++ b/backend/tests/unit/billSettings.test.js
+@@ -12,6 +12,11 @@ test('pay after print is off until the owner switches it on', () => {
+   expect(normalize({ pay_after_print: 'yes' }).error).toBeTruthy();
+ });
+ 
++test('ask price on add is off until the owner switches it on', () => {
++  expect(parse(null).ask_price_on_add).toBe(false);
++  expect(parse(normalize({ ask_price_on_add: true }).value).ask_price_on_add).toBe(true);
++});
++
+ describe('billSettings', () => {
+   test('NULL / bad JSON → defaults (today\'s bill: everything on, bank off)', () => {
+     for (const t of [null, '', 'not json', '[]', '42']) {
+diff --git a/frontend/lib/l10n/app_en.arb b/frontend/lib/l10n/app_en.arb
+index 090d1783..9f928910 100644
+--- a/frontend/lib/l10n/app_en.arb
++++ b/frontend/lib/l10n/app_en.arb
+@@ -613,6 +613,8 @@
+   "billSetupUnitsSubtitle": "Prints 2 kg, 1.5 L instead of just 2, 1.5",
+   "billSetupPayAfterPrint": "Print bill first, take payment later",
+   "billSetupPayAfterPrintSubtitle": "Adds a Bill button on billing: prints the bill without a payment mode to hand to the table or counter. Choose Cash/UPI/Card when you settle it.",
++  "billSetupAskPrice": "Ask price when adding an item",
++  "billSetupAskPriceSubtitle": "For rates that change every order: tapping an item opens a box to enter its price and quantity.",
+   "billSetupUpiQr": "Payment QR (UPI)",
+   "billSetupUpiQrSubtitle": "Customers scan it to pay the bill amount. Below thermal bills, at the top of A4/A5 invoices.",
+   "billSetupBank": "Bank details",
+diff --git a/frontend/lib/l10n/app_localizations.dart b/frontend/lib/l10n/app_localizations.dart
+index e705a376..66f07568 100644
+--- a/frontend/lib/l10n/app_localizations.dart
++++ b/frontend/lib/l10n/app_localizations.dart
+@@ -3362,6 +3362,18 @@ abstract class AppLocalizations {
+   /// **'Adds a Bill button on billing: prints the bill without a payment mode to hand to the table or counter. Choose Cash/UPI/Card when you settle it.'**
+   String get billSetupPayAfterPrintSubtitle;
+ 
++  /// No description provided for @billSetupAskPrice.
++  ///
++  /// In en, this message translates to:
++  /// **'Ask price when adding an item'**
++  String get billSetupAskPrice;
++
++  /// No description provided for @billSetupAskPriceSubtitle.
++  ///
++  /// In en, this message translates to:
++  /// **'For rates that change every order: tapping an item opens a box to enter its price and quantity.'**
++  String get billSetupAskPriceSubtitle;
++
+   /// No description provided for @billSetupUpiQr.
+   ///
+   /// In en, this message translates to:
+diff --git a/frontend/lib/l10n/app_localizations_en.dart b/frontend/lib/l10n/app_localizations_en.dart
+index 6467a14a..c7e28150 100644
+--- a/frontend/lib/l10n/app_localizations_en.dart
++++ b/frontend/lib/l10n/app_localizations_en.dart
+@@ -1845,6 +1845,13 @@ class AppLocalizationsEn extends AppLocalizations {
+   String get billSetupPayAfterPrintSubtitle =>
+       'Adds a Bill button on billing: prints the bill without a payment mode to hand to the table or counter. Choose Cash/UPI/Card when you settle it.';
+ 
++  @override
++  String get billSetupAskPrice => 'Ask price when adding an item';
++
++  @override
++  String get billSetupAskPriceSubtitle =>
++      'For rates that change every order: tapping an item opens a box to enter its price and quantity.';
++
+   @override
+   String get billSetupUpiQr => 'Payment QR (UPI)';
+ 
+diff --git a/frontend/lib/l10n/app_localizations_mr.dart b/frontend/lib/l10n/app_localizations_mr.dart
+index 2c083496..855cf5fc 100644
+--- a/frontend/lib/l10n/app_localizations_mr.dart
++++ b/frontend/lib/l10n/app_localizations_mr.dart
+@@ -1839,6 +1839,13 @@ class AppLocalizationsMr extends AppLocalizations {
+   String get billSetupPayAfterPrintSubtitle =>
+       'बिलिंगवर \'बिल\' बटण येईल: पेमेंट मोडशिवाय बिल प्रिंट करून टेबल/काउंटरला द्या. पैसे घेताना Cash/UPI/Card निवडा.';
+ 
++  @override
++  String get billSetupAskPrice => 'आयटम घालताना किंमत विचारा';
++
++  @override
++  String get billSetupAskPriceSubtitle =>
++      'दर प्रत्येक ऑर्डरला बदलत असल्यास: आयटमवर टॅप केल्यावर किंमत आणि नग टाकण्यासाठी बॉक्स उघडेल.';
++
+   @override
+   String get billSetupUpiQr => 'पेमेंट QR (UPI)';
+ 
+diff --git a/frontend/lib/l10n/app_mr.arb b/frontend/lib/l10n/app_mr.arb
+index 588978d1..5238c023 100644
+--- a/frontend/lib/l10n/app_mr.arb
++++ b/frontend/lib/l10n/app_mr.arb
+@@ -613,6 +613,8 @@
+   "billSetupUnitsSubtitle": "फक्त 2, 1.5 ऐवजी 2 kg, 1.5 L असे छापेल",
+   "billSetupPayAfterPrint": "आधी बिल प्रिंट, पैसे नंतर",
+   "billSetupPayAfterPrintSubtitle": "बिलिंगवर 'बिल' बटण येईल: पेमेंट मोडशिवाय बिल प्रिंट करून टेबल/काउंटरला द्या. पैसे घेताना Cash/UPI/Card निवडा.",
++  "billSetupAskPrice": "आयटम घालताना किंमत विचारा",
++  "billSetupAskPriceSubtitle": "दर प्रत्येक ऑर्डरला बदलत असल्यास: आयटमवर टॅप केल्यावर किंमत आणि नग टाकण्यासाठी बॉक्स उघडेल.",
+   "billSetupUpiQr": "पेमेंट QR (UPI)",
+   "billSetupUpiQrSubtitle": "ग्राहक स्कॅन करून बिलाची रक्कम भरतील. थर्मल बिलाच्या खाली, A4/A5 बिलाच्या वरती.",
+   "billSetupBank": "बँक तपशील",
+diff --git a/frontend/lib/screens/billing_setup_screen.dart b/frontend/lib/screens/billing_setup_screen.dart
+index 6bf87cb5..408dd232 100644
+--- a/frontend/lib/screens/billing_setup_screen.dart
++++ b/frontend/lib/screens/billing_setup_screen.dart
+@@ -377,6 +377,8 @@ class _BillingSetupScreenState extends ConsumerState<BillingSetupScreen> {
+           _card([
+             _check('pay_after_print', s.payAfterPrint, Icons.schedule_send_outlined,
+                 l10n.billSetupPayAfterPrint, l10n.billSetupPayAfterPrintSubtitle),
++            _check('ask_price_on_add', s.askPriceOnAdd, Icons.edit_note,
++                l10n.billSetupAskPrice, l10n.billSetupAskPriceSubtitle),
+           ]),
+           _card([
+             _check('show_upi_qr', s.showUpiQr, Icons.qr_code_2,
+diff --git a/frontend/lib/screens/home_screen.dart b/frontend/lib/screens/home_screen.dart
+index 99ecb2a8..aecfb596 100644
+--- a/frontend/lib/screens/home_screen.dart
++++ b/frontend/lib/screens/home_screen.dart
+@@ -1809,10 +1809,89 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+           : await _pickScannedSize(item);
+       if (variant == null || !mounted) return;
+     }
+-    _cartChange(
+-      CartNotifier.keyFor(item.id, variant?.id),
+-      () => ref.read(cartProvider.notifier).addItem(item, variant: variant),
++    _addItemAsking(item, variant);
++  }
++
++  /// Add one unit — or, with Billing Setup's "Ask price when adding an item"
++  /// on (hotels whose rates change per order), ask price + qty first. An item
++  /// already on the bill opens with its current price and qty, and the box
++  /// SETS them. The price lands as the line's override, like the order-card
++  /// editor, so staff locked out of price edits only get the qty.
++  Future<void> _addItemAsking(Item item, ItemVariant? variant) async {
++    final key = CartNotifier.keyFor(item.id, variant?.id);
++    final cart = ref.read(cartProvider.notifier);
++    if (ref.read(billSettingsProvider).valueOrNull?.askPriceOnAdd != true) {
++      _cartChange(key, () => cart.addItem(item, variant: variant));
++      return;
++    }
++    final line = ref.read(cartProvider).where((e) => e.key == key).firstOrNull;
++    final listPrice =
++        ref.read(selectedPriceListProvider)?.priceFor(item, variant);
++    final price = line?.effectivePrice ??
++        listPrice ?? variant?.price ?? item.price ?? 0;
++    final canEdit = ref.read(canEditPricesProvider);
++    final priceCtrl = TextEditingController(text: _trimQty(price));
++    final qtyCtrl = TextEditingController(text: _trimQty(line?.quantity ?? 1));
++    final l10n = context.l10n;
++    final result = await showDialog<(double, double)>(
++      context: context,
++      builder: (ctx) {
++        void submit() {
++          final p = double.tryParse(priceCtrl.text.trim());
++          final q = double.tryParse(qtyCtrl.text.trim());
++          if (p == null || p < 0 || q == null || q <= 0) return;
++          Navigator.pop(ctx, (p, q));
++        }
++
++        return AlertDialog(
++          title: Text(variant == null
++              ? item.name
++              : '${item.name} (${variant.label})'),
++          content: SizedBox(
++            width: 320,
++            child: Column(mainAxisSize: MainAxisSize.min, children: [
++              TextField(
++                controller: priceCtrl,
++                enabled: canEdit,
++                autofocus: canEdit,
++                keyboardType:
++                    const TextInputType.numberWithOptions(decimal: true),
++                decoration: InputDecoration(
++                    labelText: l10n.billingColPrice, prefixText: '₹'),
++                onSubmitted: (_) => submit(),
++              ),
++              const SizedBox(height: 12),
++              TextField(
++                controller: qtyCtrl,
++                autofocus: !canEdit,
++                keyboardType:
++                    const TextInputType.numberWithOptions(decimal: true),
++                decoration: InputDecoration(labelText: l10n.billingColQty),
++                onSubmitted: (_) => submit(),
++              ),
++            ]),
++          ),
++          actions: [
++            TextButton(
++                onPressed: () => Navigator.pop(ctx),
++                child: Text(l10n.commonCancel)),
++            FilledButton(onPressed: submit, child: Text(l10n.commonAdd)),
++          ],
++        );
++      },
+     );
++    if (result == null || !mounted) return;
++    final (p, q) = result;
++    _cartChange(key, () {
++      if (line == null) cart.addItem(item, variant: variant);
++      cart.setQty(key, q);
++      final e = ref.read(cartProvider).firstWhere((e) => e.key == key);
++      // Unchanged price keeps the line on its price list.
++      if ((p - e.effectivePrice).abs() >= 0.005) {
++        cart.setLineOverride(key,
++            price: p, pct: e.discountPct, amt: e.discountAmt);
++      }
++    });
+   }
+ 
+   /// Size chooser for a scan that named a sized item but not a size. A tap
+@@ -4938,8 +5017,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+                 if (item.hasVariants) {
+                   _toggleVariantItem(item);
+                 } else {
+-                  _cartChange(CartNotifier.keyFor(item.id),
+-                      () => ref.read(cartProvider.notifier).addItem(item));
++                  _addItemAsking(item, null);
+                 }
+               },
+               onDecrement: (item) {
+@@ -4969,11 +5047,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+                       () => ref.read(cartProvider.notifier).setQty(key, qty));
+                 }
+               },
+-              onVariantAdd: (item, v) => _cartChange(
+-                  CartNotifier.keyFor(item.id, v.id),
+-                  () => ref
+-                      .read(cartProvider.notifier)
+-                      .addItem(item, variant: v)),
++              onVariantAdd: (item, v) => _addItemAsking(item, v),
+               onVariantDelta: (item, v, delta) => _cartChange(
+                   CartNotifier.keyFor(item.id, v.id),
+                   () => ref
+diff --git a/frontend/lib/services/bill_settings.dart b/frontend/lib/services/bill_settings.dart
+index c912113f..7095648b 100644
+--- a/frontend/lib/services/bill_settings.dart
++++ b/frontend/lib/services/bill_settings.dart
+@@ -37,6 +37,9 @@ class BillSettings {
+   /// with the mode actually paid by. Not a print option — a billing flow
+   /// switch, kept here so staff devices follow the owner's choice.
+   final bool payAfterPrint;
++  /// Ask price + qty in a popup whenever an item is added to the bill —
++  /// hotels whose rates change per order. A billing flow switch, like above.
++  final bool askPriceOnAdd;
+   final String note;
+   /// Shop-wide "+ Add detail" labels prefilled on every bill ("Vehicle No").
+   final List<String> detailLabels;
+@@ -66,6 +69,7 @@ class BillSettings {
+     this.upiId = '',
+     this.showUnits = false,
+     this.payAfterPrint = false,
++    this.askPriceOnAdd = false,
+     this.note = '',
+     this.detailLabels = const [],
+     this.altPhone = '',
+@@ -93,6 +97,7 @@ class BillSettings {
+       upiId: j?['upi_id'] is String ? j!['upi_id'] as String : '',
+       showUnits: f('show_units', false),
+       payAfterPrint: f('pay_after_print', false),
++      askPriceOnAdd: f('ask_price_on_add', false),
+       note: j?['note'] is String ? j!['note'] as String : '',
+       detailLabels: j?['detail_labels'] is List
+           ? (j!['detail_labels'] as List).whereType<String>().toList()
+@@ -122,6 +127,7 @@ class BillSettings {
+         'upi_id': upiId,
+         'show_units': showUnits,
+         'pay_after_print': payAfterPrint,
++        'ask_price_on_add': askPriceOnAdd,
+         'note': note,
+         'detail_labels': detailLabels,
+         'alt_phone': altPhone,

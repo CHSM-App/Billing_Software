@@ -14,8 +14,11 @@ import 'login_screen.dart';
 ///   - No subscription yet (pending)
 class LicenseBlockedScreen extends ConsumerStatefulWidget {
   final LicenseState reason;
-  /// Called when a retry succeeds and the app should proceed
-  final VoidCallback onUnblocked;
+  /// Called when a retry succeeds and the app should proceed. Navigate with the
+  /// [BuildContext] given here — the caller's own context is usually gone (this
+  /// screen replaced it), and navigating with it throws. [LicenseStatus] is the
+  /// fresh, unblocked result.
+  final void Function(BuildContext context, LicenseStatus status) onUnblocked;
 
   const LicenseBlockedScreen({
     super.key,
@@ -64,7 +67,7 @@ class _LicenseBlockedScreenState extends ConsumerState<LicenseBlockedScreen> {
 
       if (status.state == LicenseState.allowed ||
           status.state == LicenseState.grace) {
-        widget.onUnblocked();
+        widget.onUnblocked(context, status);
         return;
       }
 
@@ -218,8 +221,9 @@ class _LicenseBlockedScreenState extends ConsumerState<LicenseBlockedScreen> {
                   ),
                 ],
                 const SizedBox(height: 32),
-                if (isOfflineBlock)
-                  SizedBox(
+                // Refresh on every block: offline → reconnect; expired/pending →
+                // re-check after the subscription is renewed/activated.
+                SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       onPressed: _checking ? null : _retry,
@@ -232,7 +236,7 @@ class _LicenseBlockedScreenState extends ConsumerState<LicenseBlockedScreen> {
                             )
                           : const Icon(Icons.refresh_rounded),
                       label: Text(
-                          _checking ? l10n.licenseChecking : l10n.commonRetry),
+                          _checking ? l10n.licenseChecking : l10n.commonRefresh),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,

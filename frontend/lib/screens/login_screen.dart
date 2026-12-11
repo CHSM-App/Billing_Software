@@ -309,8 +309,8 @@ class _LoginScreenState extends ConsumerState<_LoginView>
           MaterialPageRoute(
             builder: (_) => LicenseBlockedScreen(
               reason: LicenseState.blockedDevice,
-              onUnblocked: () => Navigator.pushReplacement(
-                context,
+              onUnblocked: (ctx, _) => Navigator.pushReplacement(
+                ctx,
                 MaterialPageRoute(
                   builder: (_) => const LoginScreen(),
                 ),
@@ -352,10 +352,10 @@ class _LoginScreenState extends ConsumerState<_LoginView>
           MaterialPageRoute(
             builder: (_) => LicenseBlockedScreen(
               reason: licenseStatus.state,
-              onUnblocked: () => Navigator.pushReplacement(
-                context,
+              onUnblocked: (ctx, status) => Navigator.pushReplacement(
+                ctx,
                 MaterialPageRoute(
-                  builder: (_) => MainShell(licenseStatus: licenseStatus),
+                  builder: (_) => MainShell(licenseStatus: status),
                 ),
               ),
             ),

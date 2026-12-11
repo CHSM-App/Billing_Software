@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/update/update_provider.dart';
+import '../../core/update/update_state.dart';
 import '../../core/startup/startup_router.dart';
 import '../update/vittam_update_dialog.dart';
 import '../../l10n/l10n_ext.dart';
@@ -62,15 +63,20 @@ class _VittamSplashScreenState extends ConsumerState<VittamSplashScreen>
     // finishes DURING this single splash instead of behind a second one.
     final destinationFuture = resolveStartupDestination(
       ref,
-      onLicenseUnblocked: (licenseStatus) {
+      onLicenseUnblocked: (ctx, licenseStatus) {
         Navigator.pushReplacement(
-          context,
+          ctx,
           MaterialPageRoute(
             builder: (_) => MainShell(licenseStatus: licenseStatus),
           ),
         );
       },
     );
+
+    // Started now, alongside the bootstrap, so the Windows manifest fetch has
+    // the splash time too instead of starting after it.
+    // ignore(): a failure after the gate gave up must not surface as unhandled.
+    final updateFuture = ref.read(updateCheckProvider.future)..ignore();
 
     // Hold the splash for at least 2 seconds for brand presence.
     await Future.delayed(_minSplashDuration);
@@ -79,7 +85,7 @@ class _VittamSplashScreenState extends ConsumerState<VittamSplashScreen>
     // Firebase Remote Config decides WHETHER an update is needed and whether
     // it's forced (with a custom message). If it forces, the gate blocks and we
     // do NOT enter the app; the dialog's "Update now" opens the Play Store.
-    final proceed = await _remoteConfigGate();
+    final proceed = await _remoteConfigGate(updateFuture);
     if (!proceed) return; // forced update — stay on the gate
 
     // Wait for the bootstrap to finish (usually already done by now), then
@@ -105,7 +111,7 @@ class _VittamSplashScreenState extends ConsumerState<VittamSplashScreen>
 
   /// Reads the RC-driven update decision and shows [VittamUpdateDialog].
   /// Returns true if the app may proceed, false if a FORCED update blocks it.
-  Future<bool> _remoteConfigGate() async {
+  Future<bool> _remoteConfigGate(Future<UpdateState> updateFuture) async {
     // Android updates via the Play Store, iOS via the App Store, Windows via
     // the release installer. Web/other desktop have no update path — open.
     if (kIsWeb ||
@@ -115,7 +121,9 @@ class _VittamSplashScreenState extends ConsumerState<VittamSplashScreen>
       return true;
     }
     try {
-      final state = await ref.read(updateCheckProvider.future);
+      // Capped: a slow line must not hold the splash. A timeout lands in the
+      // catch below and opens the app; the prompt shows on the next launch.
+      final state = await updateFuture.timeout(const Duration(seconds: 3));
       if (!state.updateAvailable) return true;
 
       if (!mounted) return true;

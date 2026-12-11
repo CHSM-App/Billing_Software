@@ -1,0 +1,1126 @@
+diff --git a/backend/src/billSettings.js b/backend/src/billSettings.js
+index 6acc0c2d..02d5f46e 100644
+--- a/backend/src/billSettings.js
++++ b/backend/src/billSettings.js
+@@ -36,6 +36,11 @@ const FLAGS = {
+   // The item's unit after the quantity ("2 kg"). Off: most shops sell by
+   // the piece, and the wider Qty column squeezes item names on 2-inch paper.
+   show_units: false,
++  // Pay after print: a draft can be printed WITHOUT a payment mode (a
++  // restaurant's bill in a folder, a retail counter slip) and settled later
++  // with whatever the customer actually pays by. Off: most shops bill and
++  // collect in one step, and the extra button would only confuse them.
++  pay_after_print: false,
+ };
+ 
+ // The shop-wide note printed on every bill ("Free delivery above Rs.500").
+diff --git a/backend/src/routes/bills.js b/backend/src/routes/bills.js
+index 20d77538..c319ad65 100644
+--- a/backend/src/routes/bills.js
++++ b/backend/src/routes/bills.js
+@@ -230,6 +230,30 @@ async function recomputeRoundOff(transaction, billId, roundOffEnabled) {
+     `);
+ }
+ 
++// Pay after print: an edited draft no longer matches the bill that was handed
++// over, so it goes back to "not printed" and its table from 'billed' back to
++// 'occupied' — staff print it again. With [payableBefore], only when the
++// payable (total − discount + round-off) moved off it. Returns the freed
++// table's id (for the 'tables' broadcast), or null when nothing changed.
++async function clearPrinted(transaction, billId, businessId, payableBefore = null) {
++  const r = await transaction.request()
++    .input('id', sql.UniqueIdentifier, billId)
++    .input('business_id', sql.UniqueIdentifier, businessId)
++    .input('before', sql.Decimal(12, 2), payableBefore)
++    .query(`
++      DECLARE @t TABLE (table_id UNIQUEIDENTIFIER NULL);
++      UPDATE bills SET printed_at = NULL
++      OUTPUT INSERTED.table_id INTO @t
++      WHERE id = @id AND business_id = @business_id AND printed_at IS NOT NULL
++        AND (@before IS NULL OR total - discount_amount + round_off <> @before);
++      UPDATE tables SET status = 'occupied'
++      WHERE business_id = @business_id AND status = 'billed'
++        AND id IN (SELECT table_id FROM @t);
++      SELECT table_id FROM @t;
++    `);
++  return r.recordset[0] ? r.recordset[0].table_id || null : null;
++}
++
+ // Build a parameterized IN clause for an array of UUIDs.
+ // Returns { clause: '@p0,@p1,...', bind: (request) => request }
+ // Usage: const { clause, bind } = inParams(ids); bind(request); ... WHERE id IN (${clause})
+@@ -732,6 +756,7 @@ async function fetchBill(billId, businessId) {
+              b.subtotal, b.tax_amount, b.discount_amount, b.charges_amount, b.additional_charges,
+              b.warranty_extra_data,
+              b.total, b.round_off, b.payment_mode, b.status, b.price_list_id,
++             b.printed_at,
+              b.payment_status, b.settled_at, b.settled_payment_mode, b.credit_amount,
+              b.credit_collected,
+              b.created_by_user_id, b.created_at, b.finalized_at, b.receipt_token,
+@@ -1390,6 +1415,7 @@ router.get('/drafts', requireAuth, async (req, res) => {
+                b.subtotal, b.tax_amount, b.discount_amount, b.charges_amount, b.additional_charges,
+              b.warranty_extra_data,
+                b.total, b.round_off, b.payment_mode, b.status, b.price_list_id,
++               b.printed_at,
+                b.created_by_user_id, b.created_at, b.receipt_token,
+                -- See the single-bill query above: an accepted online order
+                -- carries its advance and UPI reference here, which is what the
+@@ -1899,6 +1925,45 @@ router.put('/:id/finalize', requireAuth, cashierOrOwner, async (req, res) => {
+   }
+ });
+ 
++// PUT /api/bills/:id/mark-printed
++//
++// Pay after print (Billing Setup): the draft's bill was printed WITHOUT a
++// payment mode and handed over; the customer pays later and the bill is
++// finalized then, with the mode actually used. Stamps printed_at and shows the
++// table as 'billed' until finalize/void frees it. Editing the draft clears the
++// stamp (add-items / update-items), so a changed bill is printed again.
++router.put('/:id/mark-printed', requireAuth, async (req, res) => {
++  try {
++    await poolConnect;
++    const result = await pool.request()
++      .input('id', sql.UniqueIdentifier, req.params.id)
++      .input('business_id', sql.UniqueIdentifier, req.user.business_id)
++      .query(`
++        UPDATE bills SET printed_at = SYSUTCDATETIME()
++        OUTPUT INSERTED.table_id
++        WHERE id = @id AND business_id = @business_id AND status = 'draft'
++      `);
++    if (result.rowsAffected[0] === 0) {
++      return res.status(404).json({ error: 'Draft bill not found' });
++    }
++    const tableId = result.recordset[0].table_id;
++    if (tableId) {
++      await pool.request()
++        .input('table_id', sql.UniqueIdentifier, tableId)
++        .input('business_id', sql.UniqueIdentifier, req.user.business_id)
++        .query(`
++          UPDATE tables SET status = 'billed'
++          WHERE id = @table_id AND business_id = @business_id
++        `);
++    }
++    broadcast(req.user.business_id, { type: tableId ? 'tables' : 'drafts' });
++    return res.json(await fetchBill(req.params.id, req.user.business_id));
++  } catch (err) {
++    logger.error({ err }, 'Mark bill printed error');
++    return res.status(500).json({ error: 'Failed to mark bill printed' });
++  }
++});
++
+ // PUT /api/bills/:id/add-items
+ router.put('/:id/add-items', requireAuth, async (req, res) => {
+   const { items } = req.body;
+@@ -2109,8 +2174,10 @@ router.put('/:id/add-items', requireAuth, async (req, res) => {
+ 
+       addedLineItems = lineItems;
+       await snapshotBillCosts(transaction, req.user.business_id, req.params.id);
++      const unprintedTable = await clearPrinted(transaction, req.params.id, req.user.business_id);
+       await transaction.commit();
+       if (inventoryEnabled) broadcast(req.user.business_id, { type: 'stock' });
++      if (unprintedTable) broadcast(req.user.business_id, { type: 'tables' });
+ 
+       // Collect targets that just crossed below their threshold, send one
+       // notification. Handles variant lines via their own stock/threshold.
+@@ -2193,7 +2260,8 @@ router.put('/:id/update-items', requireAuth, async (req, res) => {
+         .input('id', sql.UniqueIdentifier, req.params.id)
+         .input('business_id', sql.UniqueIdentifier, req.user.business_id)
+         .query(`
+-          SELECT b.id, b.status, bs.inventory_enabled, bs.round_off_enabled, bs.gst_enabled, bs.staff_can_edit_price, bs.batch_tracking_enabled
++          SELECT b.id, b.status, bs.inventory_enabled, bs.round_off_enabled, bs.gst_enabled, bs.staff_can_edit_price, bs.batch_tracking_enabled,
++                 b.total - b.discount_amount + b.round_off AS payable
+           FROM bills b
+           JOIN businesses bs ON bs.id = b.business_id
+           WHERE b.id = @id AND b.business_id = @business_id
+@@ -2207,6 +2275,7 @@ router.put('/:id/update-items', requireAuth, async (req, res) => {
+         await transaction.rollback();
+         return res.status(409).json({ error: 'Can only update items on a draft bill' });
+       }
++      const payableBefore = billCheck.recordset[0].payable;
+       const inventoryEnabled = billCheck.recordset[0].inventory_enabled;
+       const batchesOn = !!inventoryEnabled && !!billCheck.recordset[0].batch_tracking_enabled;
+       const roundOffEnabled = !!billCheck.recordset[0].round_off_enabled;
+@@ -2487,6 +2556,10 @@ router.put('/:id/update-items', requireAuth, async (req, res) => {
+ 
+       replacementLineItems = lineItems;
+       await snapshotBillCosts(transaction, req.user.business_id, req.params.id);
++      // The app re-sends the whole cart on every Hold and before every settle,
++      // so only a changed amount un-prints the bill. The 'tables' broadcast
++      // below covers a table this freed.
++      await clearPrinted(transaction, req.params.id, req.user.business_id, payableBefore);
+       await transaction.commit();
+       if (inventoryEnabled) broadcast(req.user.business_id, { type: 'stock' });
+     } catch (err) {
+diff --git a/backend/src/routes/public_order.js b/backend/src/routes/public_order.js
+index 5fc408f4..bf7881ad 100644
+--- a/backend/src/routes/public_order.js
++++ b/backend/src/routes/public_order.js
+@@ -122,7 +122,7 @@ async function findOpenDraft(request, businessId, tableId) {
+     .input('business_id', sql.UniqueIdentifier, businessId)
+     .input('table_id', sql.UniqueIdentifier, tableId)
+     .query(`
+-      SELECT TOP 1 id, bill_number, customer_phone
++      SELECT TOP 1 id, bill_number, customer_phone, printed_at
+       FROM bills
+       WHERE business_id = @business_id AND table_id = @table_id AND status = 'draft'
+       ORDER BY created_at DESC
+@@ -390,6 +390,15 @@ router.post('/:qrToken', orderLimiter, async (req, res) => {
+     // the table occupied.
+     let draft = await findOpenDraft(transaction.request(), table.business_id, table.table_id);
+ 
++    if (draft && draft.printed_at) {
++      // Pay after print: the bill was already printed and handed over — a guest
++      // adding to it now would leave the paper bill short. Staff add it instead.
++      throw {
++        httpStatus: 409,
++        code: 'table_billed',
++        message: 'This table is being settled at the counter. Please wait or ask staff.',
++      };
++    }
+     if (draft) {
+       // A running order already exists on this table. Only the SAME diner (same
+       // OTP-verified phone) may add more to it — a different customer must not
+diff --git a/backend/src/schema.sql b/backend/src/schema.sql
+index 71724d96..88229523 100644
+--- a/backend/src/schema.sql
++++ b/backend/src/schema.sql
+@@ -260,6 +260,9 @@ CREATE TABLE bills (
+     -- Who settled it ("Billed by" on receipts/History). Migration 057; NULL on
+     -- older bills, which fall back to created_by_user_id when read.
+     finalized_by_user_id UNIQUEIDENTIFIER NULL,
++    -- Pay after print (migration 085): when an unpaid draft was printed for the
++    -- table. NULL = not printed, or edited since.
++    printed_at          DATETIME2        NULL,
+     price_list_id       UNIQUEIDENTIFIER NULL,     -- list the bill was priced with (migration 059); no FK
+     client_bill_id      NVARCHAR(36)     NULL,     -- idempotency key from Flutter offline queue (UUID v4)
+     created_at          DATETIME2        NOT NULL DEFAULT GETUTCDATE(),
+diff --git a/backend/tests/unit/billSettings.test.js b/backend/tests/unit/billSettings.test.js
+index 89630102..b3b1b38f 100644
+--- a/backend/tests/unit/billSettings.test.js
++++ b/backend/tests/unit/billSettings.test.js
+@@ -6,6 +6,12 @@ test('the shop note prints only when switched on', () => {
+   expect(noteText(parse(normalize({ show_note: true, note: ' Free delivery ' }).value))).toBe('Free delivery');
+ });
+ 
++test('pay after print is off until the owner switches it on', () => {
++  expect(parse(null).pay_after_print).toBe(false);
++  expect(parse(normalize({ pay_after_print: true }).value).pay_after_print).toBe(true);
++  expect(normalize({ pay_after_print: 'yes' }).error).toBeTruthy();
++});
++
+ describe('billSettings', () => {
+   test('NULL / bad JSON → defaults (today\'s bill: everything on, bank off)', () => {
+     for (const t of [null, '', 'not json', '[]', '42']) {
+diff --git a/frontend/lib/api.dart b/frontend/lib/api.dart
+index 3ddec8e3..837221d9 100644
+--- a/frontend/lib/api.dart
++++ b/frontend/lib/api.dart
+@@ -1194,6 +1194,12 @@ Future<Map<String, dynamic>> finalizeBill(String id,
+   ));
+ }
+ 
++/// Pay after print: the draft's bill was printed without a payment mode and
++/// handed over. Its table shows as billed until it is finalized.
++Future<Map<String, dynamic>> markBillPrinted(String id) async {
++  return _parse(await _authPut(Uri.parse('$baseUrl/bills/$id/mark-printed')));
++}
++
+ Future<Map<String, dynamic>> addItemsToBill(String id, List<Map<String, dynamic>> items) async {
+   return _parse(await _authPut(Uri.parse('$baseUrl/bills/$id/add-items'), body: jsonEncode({'items': items})));
+ }
+diff --git a/frontend/lib/l10n/app_en.arb b/frontend/lib/l10n/app_en.arb
+index dd803f01..090d1783 100644
+--- a/frontend/lib/l10n/app_en.arb
++++ b/frontend/lib/l10n/app_en.arb
+@@ -493,6 +493,10 @@
+   "billingHoldBill": "Hold Bill",
+   "billingFinalizeBill": "Finalize Bill",
+   "billingHoldShort": "Hold",
++  "billingPayLaterShort": "Bill",
++  "billingPrintPayLater": "Print bill, take payment later",
++  "billingPayLaterOffline": "Printing a bill to pay later needs internet.",
++  "openOrdersPrintedAwaitingPayment": "Bill printed · awaiting payment",
+   "billingSettleAmount": "Settle {amount}",
+   "@billingSettleAmount": { "placeholders": { "amount": { "type": "String" } } },
+   "billingWhatsappCaption": "Settle",
+@@ -607,6 +611,8 @@
+   "billSetupTermsHint": "e.g. Goods once sold will not be taken back",
+   "billSetupUnits": "Unit with quantity",
+   "billSetupUnitsSubtitle": "Prints 2 kg, 1.5 L instead of just 2, 1.5",
++  "billSetupPayAfterPrint": "Print bill first, take payment later",
++  "billSetupPayAfterPrintSubtitle": "Adds a Bill button on billing: prints the bill without a payment mode to hand to the table or counter. Choose Cash/UPI/Card when you settle it.",
+   "billSetupUpiQr": "Payment QR (UPI)",
+   "billSetupUpiQrSubtitle": "Customers scan it to pay the bill amount. Below thermal bills, at the top of A4/A5 invoices.",
+   "billSetupBank": "Bank details",
+diff --git a/frontend/lib/l10n/app_localizations.dart b/frontend/lib/l10n/app_localizations.dart
+index 0a9283e5..e705a376 100644
+--- a/frontend/lib/l10n/app_localizations.dart
++++ b/frontend/lib/l10n/app_localizations.dart
+@@ -2744,6 +2744,30 @@ abstract class AppLocalizations {
+   /// **'Hold'**
+   String get billingHoldShort;
+ 
++  /// No description provided for @billingPayLaterShort.
++  ///
++  /// In en, this message translates to:
++  /// **'Bill'**
++  String get billingPayLaterShort;
++
++  /// No description provided for @billingPrintPayLater.
++  ///
++  /// In en, this message translates to:
++  /// **'Print bill, take payment later'**
++  String get billingPrintPayLater;
++
++  /// No description provided for @billingPayLaterOffline.
++  ///
++  /// In en, this message translates to:
++  /// **'Printing a bill to pay later needs internet.'**
++  String get billingPayLaterOffline;
++
++  /// No description provided for @openOrdersPrintedAwaitingPayment.
++  ///
++  /// In en, this message translates to:
++  /// **'Bill printed · awaiting payment'**
++  String get openOrdersPrintedAwaitingPayment;
++
+   /// No description provided for @billingSettleAmount.
+   ///
+   /// In en, this message translates to:
+@@ -3326,6 +3350,18 @@ abstract class AppLocalizations {
+   /// **'Prints 2 kg, 1.5 L instead of just 2, 1.5'**
+   String get billSetupUnitsSubtitle;
+ 
++  /// No description provided for @billSetupPayAfterPrint.
++  ///
++  /// In en, this message translates to:
++  /// **'Print bill first, take payment later'**
++  String get billSetupPayAfterPrint;
++
++  /// No description provided for @billSetupPayAfterPrintSubtitle.
++  ///
++  /// In en, this message translates to:
++  /// **'Adds a Bill button on billing: prints the bill without a payment mode to hand to the table or counter. Choose Cash/UPI/Card when you settle it.'**
++  String get billSetupPayAfterPrintSubtitle;
++
+   /// No description provided for @billSetupUpiQr.
+   ///
+   /// In en, this message translates to:
+diff --git a/frontend/lib/l10n/app_localizations_en.dart b/frontend/lib/l10n/app_localizations_en.dart
+index 63861a8e..6467a14a 100644
+--- a/frontend/lib/l10n/app_localizations_en.dart
++++ b/frontend/lib/l10n/app_localizations_en.dart
+@@ -1480,6 +1480,20 @@ class AppLocalizationsEn extends AppLocalizations {
+   @override
+   String get billingHoldShort => 'Hold';
+ 
++  @override
++  String get billingPayLaterShort => 'Bill';
++
++  @override
++  String get billingPrintPayLater => 'Print bill, take payment later';
++
++  @override
++  String get billingPayLaterOffline =>
++      'Printing a bill to pay later needs internet.';
++
++  @override
++  String get openOrdersPrintedAwaitingPayment =>
++      'Bill printed · awaiting payment';
++
+   @override
+   String billingSettleAmount(String amount) {
+     return 'Settle $amount';
+@@ -1824,6 +1838,13 @@ class AppLocalizationsEn extends AppLocalizations {
+   String get billSetupUnitsSubtitle =>
+       'Prints 2 kg, 1.5 L instead of just 2, 1.5';
+ 
++  @override
++  String get billSetupPayAfterPrint => 'Print bill first, take payment later';
++
++  @override
++  String get billSetupPayAfterPrintSubtitle =>
++      'Adds a Bill button on billing: prints the bill without a payment mode to hand to the table or counter. Choose Cash/UPI/Card when you settle it.';
++
+   @override
+   String get billSetupUpiQr => 'Payment QR (UPI)';
+ 
+diff --git a/frontend/lib/l10n/app_localizations_mr.dart b/frontend/lib/l10n/app_localizations_mr.dart
+index f55e1ebd..2c083496 100644
+--- a/frontend/lib/l10n/app_localizations_mr.dart
++++ b/frontend/lib/l10n/app_localizations_mr.dart
+@@ -1476,6 +1476,19 @@ class AppLocalizationsMr extends AppLocalizations {
+   @override
+   String get billingHoldShort => 'होल्ड';
+ 
++  @override
++  String get billingPayLaterShort => 'बिल';
++
++  @override
++  String get billingPrintPayLater => 'बिल प्रिंट करा, पैसे नंतर घ्या';
++
++  @override
++  String get billingPayLaterOffline =>
++      'नंतर पैसे घेण्यासाठी बिल प्रिंट करायला इंटरनेट हवे.';
++
++  @override
++  String get openOrdersPrintedAwaitingPayment => 'बिल दिले · पैसे बाकी';
++
+   @override
+   String billingSettleAmount(String amount) {
+     return '$amount घ्या';
+@@ -1819,6 +1832,13 @@ class AppLocalizationsMr extends AppLocalizations {
+   @override
+   String get billSetupUnitsSubtitle => 'फक्त 2, 1.5 ऐवजी 2 kg, 1.5 L असे छापेल';
+ 
++  @override
++  String get billSetupPayAfterPrint => 'आधी बिल प्रिंट, पैसे नंतर';
++
++  @override
++  String get billSetupPayAfterPrintSubtitle =>
++      'बिलिंगवर \'बिल\' बटण येईल: पेमेंट मोडशिवाय बिल प्रिंट करून टेबल/काउंटरला द्या. पैसे घेताना Cash/UPI/Card निवडा.';
++
+   @override
+   String get billSetupUpiQr => 'पेमेंट QR (UPI)';
+ 
+diff --git a/frontend/lib/l10n/app_mr.arb b/frontend/lib/l10n/app_mr.arb
+index bbde7340..588978d1 100644
+--- a/frontend/lib/l10n/app_mr.arb
++++ b/frontend/lib/l10n/app_mr.arb
+@@ -493,6 +493,10 @@
+   "billingHoldBill": "बिल होल्ड करा",
+   "billingFinalizeBill": "बिल अंतिम करा",
+   "billingHoldShort": "होल्ड",
++  "billingPayLaterShort": "बिल",
++  "billingPrintPayLater": "बिल प्रिंट करा, पैसे नंतर घ्या",
++  "billingPayLaterOffline": "नंतर पैसे घेण्यासाठी बिल प्रिंट करायला इंटरनेट हवे.",
++  "openOrdersPrintedAwaitingPayment": "बिल दिले · पैसे बाकी",
+   "billingSettleAmount": "{amount} घ्या",
+   "@billingSettleAmount": { "placeholders": { "amount": { "type": "String" } } },
+   "billingWhatsappCaption": "पाठवा",
+@@ -607,6 +611,8 @@
+   "billSetupTermsHint": "उदा. विकलेला माल परत घेतला जाणार नाही",
+   "billSetupUnits": "नगासोबत एकक",
+   "billSetupUnitsSubtitle": "फक्त 2, 1.5 ऐवजी 2 kg, 1.5 L असे छापेल",
++  "billSetupPayAfterPrint": "आधी बिल प्रिंट, पैसे नंतर",
++  "billSetupPayAfterPrintSubtitle": "बिलिंगवर 'बिल' बटण येईल: पेमेंट मोडशिवाय बिल प्रिंट करून टेबल/काउंटरला द्या. पैसे घेताना Cash/UPI/Card निवडा.",
+   "billSetupUpiQr": "पेमेंट QR (UPI)",
+   "billSetupUpiQrSubtitle": "ग्राहक स्कॅन करून बिलाची रक्कम भरतील. थर्मल बिलाच्या खाली, A4/A5 बिलाच्या वरती.",
+   "billSetupBank": "बँक तपशील",
+diff --git a/frontend/lib/models/models.dart b/frontend/lib/models/models.dart
+index 4a99af54..4c8361af 100644
+--- a/frontend/lib/models/models.dart
++++ b/frontend/lib/models/models.dart
+@@ -792,6 +792,9 @@ class Bill {
+   /// When the sale was finalized. Null for a draft, and for an unsynced
+   /// offline bill (its [createdAt] already is the moment it was finalized).
+   final DateTime? finalizedAt;
++  /// Pay after print: when this unpaid draft's bill was printed and handed
++  /// over. Null when not printed, or edited since.
++  final DateTime? printedAt;
+   final List<BillItem> items;
+ 
+   /// The bill's date: what it prints as "Date" and what history and reports
+@@ -960,6 +963,7 @@ class Bill {
+     this.priceListId,
+     required this.createdAt,
+     this.finalizedAt,
++    this.printedAt,
+     required this.items,
+     // Absent on every bill that did not come from the online store, and on the
+     // lighter bill shapes the credit endpoints return.
+@@ -1011,6 +1015,9 @@ class Bill {
+         finalizedAt: j['finalized_at'] == null
+             ? null
+             : DateTime.tryParse('${j['finalized_at']}'),
++        printedAt: j['printed_at'] == null
++            ? null
++            : DateTime.tryParse('${j['printed_at']}'),
+         onlinePaidAmount:
+             double.tryParse('${j['online_paid_amount'] ?? 0}') ?? 0.0,
+         onlinePaymentTxnId: j['online_payment_txn_id'] as String?,
+diff --git a/frontend/lib/screens/billing_setup_screen.dart b/frontend/lib/screens/billing_setup_screen.dart
+index 1b252751..6bf87cb5 100644
+--- a/frontend/lib/screens/billing_setup_screen.dart
++++ b/frontend/lib/screens/billing_setup_screen.dart
+@@ -372,6 +372,12 @@ class _BillingSetupScreenState extends ConsumerState<BillingSetupScreen> {
+                 ),
+               ),
+           ]),
++          // Not something printed — how billing works: print first, take
++          // the money later. Pairs with the UPI QR below.
++          _card([
++            _check('pay_after_print', s.payAfterPrint, Icons.schedule_send_outlined,
++                l10n.billSetupPayAfterPrint, l10n.billSetupPayAfterPrintSubtitle),
++          ]),
+           _card([
+             _check('show_upi_qr', s.showUpiQr, Icons.qr_code_2,
+                 l10n.billSetupUpiQr, l10n.billSetupUpiQrSubtitle),
+diff --git a/frontend/lib/screens/home_screen.dart b/frontend/lib/screens/home_screen.dart
+index 0c7795bc..99ecb2a8 100644
+--- a/frontend/lib/screens/home_screen.dart
++++ b/frontend/lib/screens/home_screen.dart
+@@ -2151,24 +2151,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+     if (_savingDraft) return; // guard against a double-tap before we pop
+     setState(() => _savingDraft = true);
+ 
+-    // Snapshot everything the network call needs before we close the screen.
+-    final payload = _cartPayload;
+-    final activeBillId = widget.activeBillId;
++    // Started NOW, while the cart and fields are still here — the root tab
++    // clears them below. Awaited in the background block.
++    final save = _sendDraft();
+     final tableId = widget.tableId;
+-    // Persist any customer details entered on the draft so they survive the
+-    // save and pre-fill when the order is reopened.
+-    final customerName = _customerNameController.text.trim().nullIfEmpty;
+-    final customerPhone = _customerPhoneController.text.trim().nullIfEmpty;
+-    final customerAddress = _customerAddress;
+-    final customerGstin = _customerGstin;
+-    // Persist the discount too, so reopening the draft keeps it (was previously
+-    // dropped — the draft saved with no discount).
+-    final discountAmount =
+-        double.tryParse(_discountAmtController.text.trim()) ?? 0.0;
+-    // Additional charges likewise — always sent on an edit so that removing
+-    // every charge clears them on the draft rather than leaving stale ones.
+-    final additionalCharges = _chargesPayload();
+-    final priceListId = _priceListId;
+     // Capture the notifiers NOW. After Navigator.pop this ConsumerState is
+     // disposed and its `ref` becomes defunct — using it for the background
+     // reconcile would silently no-op (this was why the table never updated).
+@@ -2181,7 +2167,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+     // list reconciles with the server when it returns. This removes the
+     // save→close→refresh wait the user was seeing.
+     if (tableId != null) {
+-      tablesNotifier.applyDraftSaved(tableId, billId: activeBillId);
++      tablesNotifier.applyDraftSaved(tableId, billId: widget.activeBillId);
+     }
+     _showSnack(_parkedMessage(l10n, online: true));
+     if (widget.onBillDone != null) {
+@@ -2193,18 +2179,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+       // Root Billing tab in the shell (nothing to pop). Saving from here creates
+       // a table-less "open order": clear the cart so the screen is ready for the
+       // next order, and let the Open Orders tab surface the saved draft.
+-      ref.read(cartProvider.notifier).clear();
+-      // The customer belongs to the draft that was just parked, not to whatever
+-      // is rung up next. Left behind, the next walk-in's bill quietly inherited
+-      // the previous customer's name and phone — and with it their receipt and,
+-      // on a credit sale, their udhaari. The offline branch above has always
+-      // cleared these; this one did not.
+-      _customerNameController.clear();
+-      _customerPhoneController.clear();
+-      _clearCustomerExtras();
+-      _discountPctController.clear();
+-      _discountAmtController.clear();
+-      _clearCharges();
++      _clearParkedCart();
+       // This screen stays alive (nothing was popped), so reset the saving flag
+       // ourselves — otherwise the park-order FAB spins forever.
+       if (mounted) setState(() => _savingDraft = false);
+@@ -2215,35 +2190,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+     // disposal after the pop above.
+     unawaited(() async {
+       try {
+-        final Map<String, dynamic> result;
+-        if (activeBillId != null) {
+-          result = await updateBillItems(
+-            activeBillId,
+-            payload,
+-            customerName: customerName,
+-            customerPhone: customerPhone,
+-            customerAddress: customerAddress,
+-            customerGstin: customerGstin,
+-            discountAmount: discountAmount,
+-            additionalCharges: additionalCharges,
+-            priceListId: priceListId,
+-          );
+-        } else {
+-          result = await createBill({
+-            'items': payload,
+-            'table_id': tableId,
+-            'payment_mode': _draftMode,
+-            'status': 'draft',
+-            'price_list_id': priceListId,
+-            if (customerName != null) 'customer_name': customerName,
+-            if (customerPhone != null) 'customer_phone': customerPhone,
+-            if (customerAddress != null) 'customer_address': customerAddress,
+-            if (customerGstin != null) 'customer_gstin': customerGstin,
+-            if (discountAmount > 0) 'discount_amount': discountAmount,
+-            if (additionalCharges.isNotEmpty)
+-              'additional_charges': additionalCharges,
+-          });
+-        }
++        final result = await save;
+         // The draft is now on the server — nudge the Kitchen screen to refresh
+         // so this order appears immediately, without waiting on an FCM push.
+         NotificationService.instance.pingKitchen();
+@@ -2276,6 +2223,125 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+     }());
+   }
+ 
++  /// Saves the cart as a draft on the server: updates the reopened one, else
++  /// creates it. Everything is read before the first await, so callers may
++  /// clear the cart right after calling this.
++  Future<Map<String, dynamic>> _sendDraft() async {
++    final payload = _cartPayload;
++    final activeBillId = widget.activeBillId;
++    // Persist any customer details entered on the draft so they survive the
++    // save and pre-fill when the order is reopened.
++    final customerName = _customerNameController.text.trim().nullIfEmpty;
++    final customerPhone = _customerPhoneController.text.trim().nullIfEmpty;
++    final customerAddress = _customerAddress;
++    final customerGstin = _customerGstin;
++    // Persist the discount too, so reopening the draft keeps it (was previously
++    // dropped — the draft saved with no discount).
++    final discountAmount =
++        double.tryParse(_discountAmtController.text.trim()) ?? 0.0;
++    // Additional charges likewise — always sent on an edit so that removing
++    // every charge clears them on the draft rather than leaving stale ones.
++    final additionalCharges = _chargesPayload();
++    final priceListId = _priceListId;
++    if (activeBillId != null) {
++      return updateBillItems(
++        activeBillId,
++        payload,
++        customerName: customerName,
++        customerPhone: customerPhone,
++        customerAddress: customerAddress,
++        customerGstin: customerGstin,
++        discountAmount: discountAmount,
++        additionalCharges: additionalCharges,
++        priceListId: priceListId,
++      );
++    }
++    return createBill({
++      'items': payload,
++      'table_id': widget.tableId,
++      'payment_mode': _draftMode,
++      'status': 'draft',
++      'price_list_id': priceListId,
++      if (customerName != null) 'customer_name': customerName,
++      if (customerPhone != null) 'customer_phone': customerPhone,
++      if (customerAddress != null) 'customer_address': customerAddress,
++      if (customerGstin != null) 'customer_gstin': customerGstin,
++      if (discountAmount > 0) 'discount_amount': discountAmount,
++      if (additionalCharges.isNotEmpty)
++        'additional_charges': additionalCharges,
++    });
++  }
++
++  /// Root Billing tab, after parking: the next order starts clean.
++  void _clearParkedCart() {
++    ref.read(cartProvider.notifier).clear();
++    // The customer belongs to the draft that was just parked, not to whatever
++    // is rung up next. Left behind, the next walk-in's bill quietly inherited
++    // the previous customer's name and phone — and with it their receipt and,
++    // on a credit sale, their udhaari. The offline branch above has always
++    // cleared these; this one did not.
++    _customerNameController.clear();
++    _customerPhoneController.clear();
++    _clearCustomerExtras();
++    _discountPctController.clear();
++    _discountAmtController.clear();
++    _clearCharges();
++  }
++
++  /// Pay after print (Billing Setup): save the cart as a draft, print it with
++  /// no payment line and hand it to the customer. The draft stays open — its
++  /// table shows as billed — and is settled later from the table / Open
++  /// Orders with whatever the customer actually pays by. Online only: the
++  /// printed bill needs its real bill number.
++  Future<void> _printPayLater({required bool inSheet}) async {
++    final l10n = context.l10n;
++    if (_blockedUnsyncedLocalDraft()) return;
++    final cart = ref.read(cartProvider);
++    if (cart.isEmpty) {
++      _showSnack(l10n.billingAddAtLeastOneItemFirst, isError: true);
++      return;
++    }
++    if (!_validateCustomerPhone() || !_validateCharges()) return;
++    if (!ref.read(connectivityProvider)) {
++      _showSnack(l10n.billingPayLaterOffline, isError: true);
++      return;
++    }
++    // Nothing to hand over without a slip — don't mark the table billed.
++    if (!ref.read(printReadyProvider)) {
++      _showSnack(l10n.billingPrinterNotConnected, isError: true);
++      return;
++    }
++    if (_savingDraft) return;
++    if (inSheet) Navigator.pop(context);
++    setState(() => _savingDraft = true);
++    unawaited(_rememberUsedCharges());
++    final tableId = widget.tableId;
++    try {
++      final saved = await _sendDraft();
++      final bill = Bill.fromJson(await markBillPrinted(saved['id'] as String));
++      NotificationService.instance.pingKitchen();
++      if (!mounted) return;
++      await _autoPrint(bill);
++      if (!mounted) return;
++      if (tableId != null) {
++        final tables = ref.read(tablesProvider.notifier);
++        tables.applyDraftSaved(tableId, bill: bill);
++        unawaited(tables.refreshSilently());
++      } else {
++        unawaited(ref.read(openDraftsProvider.notifier).refreshSilently());
++      }
++      if (widget.onBillDone == null && !Navigator.canPop(context)) {
++        _clearParkedCart();
++      }
++      _navigateAfterBill();
++    } catch (e) {
++      final msg = e is ApiException ? e.message : l10n.billingSaveFailed;
++      if (mounted) _showSnack(msg, isError: true);
++    } finally {
++      if (mounted) setState(() => _savingDraft = false);
++    }
++  }
++
+   /// A reopened draft whose id is still a local queue id ("LOCAL-…") has not
+   /// synced to the server yet, so it has no real bill id to finalize or edit
+   /// against. Block those actions and tell the user to reconnect. Returns true
+@@ -5005,6 +5071,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+       // saves them but cannot finalize or take payment — hide the finalize
+       // (WhatsApp/Print) actions.
+       final canFinalize = ref.watch(userRoleProvider) != 'server';
++      // Billing Setup's "pay after print": adds the print-now-pay-later action.
++      final payAfterPrint =
++          ref.watch(billSettingsProvider).valueOrNull?.payAfterPrint ?? false;
+       // Printer reachability no longer changes any label here — it only picks
+       // which finish the default settle runs, read at that moment in _settle.
+       // Still watched so the settle menu's print row reflects a printer that
+@@ -5884,6 +5953,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+                               ? null
+                               : () => _park(inSheet: inSheet),
+                         ),
++                        // Pay after print — like Hold it takes no money, but
++                        // prints the bill to hand over first.
++                        if (payAfterPrint) ...[
++                          const SizedBox(width: AppSpacing.space8),
++                          IconAction(
++                            icon: Icons.receipt_long_outlined,
++                            caption: l10n.billingPayLaterShort,
++                            color: AppColors.info,
++                            tooltip: l10n.billingPrintPayLater,
++                            onPressed: (cart.isEmpty || _savingDraft)
++                                ? null
++                                : () => _printPayLater(inSheet: inSheet),
++                          ),
++                        ],
+                         // A quote, not a sale — like Hold, it takes no money.
+                         if (ref.watch(quotationsEnabledProvider)) ...[
+                           const SizedBox(width: AppSpacing.space8),
+@@ -5936,7 +6019,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+                                 : () => _settle(actionRow, inSheet: inSheet, withReceipt: false),
+                           ),
+                         ),
+-                      ] else
++                      ] else ...[
++                        // A captain may print the table's bill too: it takes
++                        // no money, the cashier settles it later.
++                        if (payAfterPrint) ...[
++                          IconAction(
++                            icon: Icons.receipt_long_outlined,
++                            caption: l10n.billingPayLaterShort,
++                            color: AppColors.info,
++                            tooltip: l10n.billingPrintPayLater,
++                            onPressed: (cart.isEmpty || _savingDraft)
++                                ? null
++                                : () => _printPayLater(inSheet: inSheet),
++                          ),
++                          const SizedBox(width: AppSpacing.space8),
++                        ],
+                         // Captain: parking is the only thing they can do, so it
+                         // gets its full label and the whole width.
+                         Expanded(
+@@ -5950,6 +6047,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+                                 : () => _park(inSheet: inSheet),
+                           ),
+                         ),
++                      ],
+                     ],
+                   ))),
+                   if (canFinalize)
+diff --git a/frontend/lib/screens/open_drafts_screen.dart b/frontend/lib/screens/open_drafts_screen.dart
+index 27cd27f8..e85a038f 100644
+--- a/frontend/lib/screens/open_drafts_screen.dart
++++ b/frontend/lib/screens/open_drafts_screen.dart
+@@ -492,6 +492,31 @@ class _DraftTicketState extends State<_DraftTicket> {
+                             ],
+                           ),
+                         ],
++                        // Pay after print: the bill is already with the
++                        // customer — this one is waiting to be settled.
++                        if (draft.printedAt != null) ...[
++                          const SizedBox(height: 4),
++                          Row(
++                            children: [
++                              const SizedBox(width: 28),
++                              const Icon(Icons.receipt_long_outlined,
++                                  size: 13, color: AppColors.info),
++                              const SizedBox(width: 4),
++                              Flexible(
++                                child: Text(
++                                  l10n.openOrdersPrintedAwaitingPayment,
++                                  maxLines: 1,
++                                  overflow: TextOverflow.ellipsis,
++                                  style: const TextStyle(
++                                    fontSize: 11.5,
++                                    fontWeight: FontWeight.w600,
++                                    color: AppColors.info,
++                                  ),
++                                ),
++                              ),
++                            ],
++                          ),
++                        ],
+                       ],
+                     ),
+                   ),
+diff --git a/frontend/lib/services/bill_settings.dart b/frontend/lib/services/bill_settings.dart
+index 2348d6fa..c912113f 100644
+--- a/frontend/lib/services/bill_settings.dart
++++ b/frontend/lib/services/bill_settings.dart
+@@ -32,6 +32,11 @@ class BillSettings {
+   final String upiId;
+   /// The item's unit after the quantity on a printed bill — see [qty].
+   final bool showUnits;
++  /// Pay after print: the billing screen gets a "Print bill (pay later)"
++  /// action that prints the draft WITHOUT a payment mode; it is settled later
++  /// with the mode actually paid by. Not a print option — a billing flow
++  /// switch, kept here so staff devices follow the owner's choice.
++  final bool payAfterPrint;
+   final String note;
+   /// Shop-wide "+ Add detail" labels prefilled on every bill ("Vehicle No").
+   final List<String> detailLabels;
+@@ -60,6 +65,7 @@ class BillSettings {
+     this.showUpiQr = false,
+     this.upiId = '',
+     this.showUnits = false,
++    this.payAfterPrint = false,
+     this.note = '',
+     this.detailLabels = const [],
+     this.altPhone = '',
+@@ -86,6 +92,7 @@ class BillSettings {
+       showUpiQr: f('show_upi_qr', false),
+       upiId: j?['upi_id'] is String ? j!['upi_id'] as String : '',
+       showUnits: f('show_units', false),
++      payAfterPrint: f('pay_after_print', false),
+       note: j?['note'] is String ? j!['note'] as String : '',
+       detailLabels: j?['detail_labels'] is List
+           ? (j!['detail_labels'] as List).whereType<String>().toList()
+@@ -114,6 +121,7 @@ class BillSettings {
+         'show_upi_qr': showUpiQr,
+         'upi_id': upiId,
+         'show_units': showUnits,
++        'pay_after_print': payAfterPrint,
+         'note': note,
+         'detail_labels': detailLabels,
+         'alt_phone': altPhone,
+diff --git a/frontend/lib/services/invoice_pdf.dart b/frontend/lib/services/invoice_pdf.dart
+index 40a5f8a3..f11dd921 100644
+--- a/frontend/lib/services/invoice_pdf.dart
++++ b/frontend/lib/services/invoice_pdf.dart
+@@ -826,14 +826,15 @@ class InvoicePdf {
+                   style: pw.TextStyle(
+                       fontSize: 10, fontWeight: pw.FontWeight.bold)),
+               pw.SizedBox(height: 10),
+-              // A quotation takes no money, so it has no payment mode.
+-              if (bill.status != 'quotation')
++              // A quotation takes no money, so it has no payment mode; nor
++              // does a draft printed to pay later (mode unknown until paid).
++              if (bill.status != 'quotation' && bill.status != 'draft')
+               pw.Text('Payment mode',
+                   style: const pw.TextStyle(fontSize: 9)),
+               // A split bill: "Cash Rs.300.00 + Credit Rs.200.00" (Rs., not
+               // ₹ — the base PDF font has no ₹ glyph). With old dues collected
+               // it is everything handed over, not just this bill's share.
+-              if (bill.status != 'quotation')
++              if (bill.status != 'quotation' && bill.status != 'draft')
+               pw.Text(
+                   bill.tendered.length > 1 || bill.collected.isNotEmpty
+                       ? bill.tendered
+diff --git a/frontend/lib/services/printer_service_native.dart b/frontend/lib/services/printer_service_native.dart
+index bd4e553f..76343177 100644
+--- a/frontend/lib/services/printer_service_native.dart
++++ b/frontend/lib/services/printer_service_native.dart
+@@ -2088,8 +2088,9 @@ class PrinterService {
+       out.add((labels?.totalPaid ?? 'Total:',
+           rs(grandTotal + bill.collectedTotal), true));
+     }
+-    // A quotation takes no money, so it has no payment line.
+-    if (bill.status == 'quotation') return out;
++    // A quotation takes no money, so it has no payment line; nor does a
++    // draft printed to pay later — the mode is only known once it's paid.
++    if (bill.status == 'quotation' || bill.status == 'draft') return out;
+     final tendered = bill.tendered;
+     final many = tendered.length > 1;
+     out.add((labels?.payment ?? 'Payment:',
+diff --git a/backend/src/migrations/085_bill_printed_at.sql b/backend/src/migrations/085_bill_printed_at.sql
+new file mode 100644
+index 00000000..b3c06768
+--- /dev/null
++++ b/backend/src/migrations/085_bill_printed_at.sql
+@@ -0,0 +1,18 @@
++-- =============================================================================
++-- Migration 085: bills.printed_at — pay after print
++--
++-- With Billing Setup's "pay after print" on, a draft can be printed WITHOUT a
++-- payment mode and handed to the table; the customer pays later and the bill
++-- is finalized with the mode actually used.
++--
++--   * printed_at — when that unpaid bill was last printed. NULL = not printed,
++--     or edited since (adding items clears it, so staff print again).
++--
++-- While set, the bill's table shows as 'billed' and QR self-ordering on it is
++-- refused. Finalize/void free the table as before. NULL-able, no default:
++-- every existing bill is "not printed".
++-- =============================================================================
++
++IF COL_LENGTH('bills', 'printed_at') IS NULL
++    ALTER TABLE bills ADD printed_at DATETIME2 NULL
++GO
+diff --git a/backend/src/migrations/085_bill_printed_at_rollback.sql b/backend/src/migrations/085_bill_printed_at_rollback.sql
+new file mode 100644
+index 00000000..e1be76c9
+--- /dev/null
++++ b/backend/src/migrations/085_bill_printed_at_rollback.sql
+@@ -0,0 +1,4 @@
++-- Drops what migration 085 added. Roll the code back too.
++IF COL_LENGTH('bills', 'printed_at') IS NOT NULL
++    ALTER TABLE bills DROP COLUMN printed_at
++GO
+diff --git a/backend/tests/routes/pay_after_print.test.js b/backend/tests/routes/pay_after_print.test.js
+new file mode 100644
+index 00000000..cc1ae0bc
+--- /dev/null
++++ b/backend/tests/routes/pay_after_print.test.js
+@@ -0,0 +1,154 @@
++const request = require('supertest');
++
++// Pay after print: a draft printed WITHOUT a payment mode (bill handed to the
++// table), settled later with whatever the customer actually paid by.
++const { makeDbMock } = require('../helpers/db');
++const { mockPool, mockRequest } = makeDbMock();
++
++jest.mock('../../src/db', () => mockPool);
++jest.mock('../../src/audit', () => ({
++  logBillCreated: jest.fn(),
++  logBillFinalized: jest.fn(),
++  logBillItemsAdded: jest.fn(),
++  logBillItemsUpdated: jest.fn(),
++  logBillVoided: jest.fn(),
++}));
++
++const app = require('../../src/server');
++const { authHeader } = require('../helpers/auth');
++
++const BILL_ID  = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
++const TABLE_ID = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
++
++const draftBill = {
++  id: BILL_ID, bill_number: 'INV-0001', table_id: TABLE_ID, status: 'draft',
++  total: 100, payment_mode: 'cash', printed_at: new Date().toISOString(), items: [],
++};
++
++beforeEach(() => {
++  mockRequest.reset();
++});
++
++const sqlOf = (n) => mockRequest.query.mock.calls[n][0];
++
++describe('PUT /api/bills/:id/mark-printed', () => {
++  test('stamps printed_at on the draft and shows its table as billed', async () => {
++    mockRequest.query
++      .mockResolvedValueOnce({ recordset: [{ table_id: TABLE_ID }], rowsAffected: [1] })
++      .mockResolvedValueOnce({ recordset: [], rowsAffected: [1] })
++      .mockResolvedValueOnce({ recordset: [draftBill], rowsAffected: [1] })
++      .mockResolvedValueOnce({ recordset: [], rowsAffected: [0] });
++
++    const res = await request(app)
++      .put(`/api/bills/${BILL_ID}/mark-printed`)
++      .set(authHeader());
++
++    expect(res.status).toBe(200);
++    expect(sqlOf(0)).toMatch(/printed_at = SYSUTCDATETIME\(\)/);
++    expect(sqlOf(0)).toMatch(/status = 'draft'/);
++    expect(sqlOf(1)).toMatch(/UPDATE tables SET status = 'billed'/);
++    expect(res.body.printed_at).toBeTruthy();
++  });
++
++  test('a counter bill (no table) leaves tables alone', async () => {
++    mockRequest.query
++      .mockResolvedValueOnce({ recordset: [{ table_id: null }], rowsAffected: [1] })
++      .mockResolvedValueOnce({ recordset: [{ ...draftBill, table_id: null }], rowsAffected: [1] })
++      .mockResolvedValueOnce({ recordset: [], rowsAffected: [0] });
++
++    const res = await request(app)
++      .put(`/api/bills/${BILL_ID}/mark-printed`)
++      .set(authHeader());
++
++    expect(res.status).toBe(200);
++    const all = mockRequest.query.mock.calls.map((c) => c[0]).join('\n');
++    expect(all).not.toMatch(/UPDATE tables/);
++  });
++
++  test('a finalized or missing bill is 404', async () => {
++    mockRequest.query.mockResolvedValueOnce({ recordset: [], rowsAffected: [0] });
++    const res = await request(app)
++      .put(`/api/bills/${BILL_ID}/mark-printed`)
++      .set(authHeader());
++    expect(res.status).toBe(404);
++  });
++
++  test('requires auth', async () => {
++    const res = await request(app).put(`/api/bills/${BILL_ID}/mark-printed`);
++    expect(res.status).toBe(401);
++  });
++});
++
++describe('editing a printed draft', () => {
++  const ITEM_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
++  // Answer each query by what it reads, so the test doesn't depend on the
++  // exact order of the many lookups update-items / add-items make.
++  function routeQueries() {
++    mockRequest.query.mockImplementation((text) => {
++      const rows = (recordset) => Promise.resolve({ recordset, rowsAffected: [recordset.length || 1] });
++      if (/JOIN businesses bs ON bs\.id = b\.business_id/.test(text)) {
++        return rows([{ id: BILL_ID, status: 'draft', inventory_enabled: false,
++          round_off_enabled: false, gst_enabled: false, staff_can_edit_price: true,
++          batch_tracking_enabled: false, payable: 100 }]);
++      }
++      if (/FROM items\b/.test(text) && /is_active = 1/.test(text)) {
++        return rows([{ id: ITEM_ID, name: 'Rice', price: 50, tax_rate: null,
++          price_inclusive_tax: false, hsn_code: null, stock_quantity: 100, low_stock_threshold: 0 }]);
++      }
++      if (/SELECT b\.id, b\.business_id, b\.bill_number/.test(text)) return rows([draftBill]);
++      if (/SET printed_at = NULL/.test(text)) return rows([{ table_id: TABLE_ID }]);
++      return rows([]);
++    });
++  }
++  const clearSql = () => mockRequest.query.mock.calls
++    .map((c) => c[0]).find((s) => /SET printed_at = NULL/.test(s));
++
++  test('update-items un-prints only when the payable changed', async () => {
++    routeQueries();
++    const res = await request(app)
++      .put(`/api/bills/${BILL_ID}/update-items`)
++      .set(authHeader())
++      .send({ items: [{ item_id: ITEM_ID, quantity: 1 }] });
++
++    expect(res.status).toBe(200);
++    // The app re-sends an unchanged cart on every Hold and before settling —
++    // that must not un-print the bill handed to the table.
++    expect(clearSql()).toMatch(/total - discount_amount \+ round_off <> @before/);
++    expect(clearSql()).toMatch(/UPDATE tables SET status = 'occupied'/);
++    expect(mockRequest.inputs.before).toBe(100);
++  });
++
++  test('add-items always un-prints (new dishes change the bill)', async () => {
++    routeQueries();
++    const res = await request(app)
++      .put(`/api/bills/${BILL_ID}/add-items`)
++      .set(authHeader())
++      .send({ items: [{ item_id: ITEM_ID, quantity: 1 }] });
++
++    expect(res.status).toBe(200);
++    expect(clearSql()).toBeTruthy();
++    expect(mockRequest.inputs.before).toBeNull();
++  });
++});
++
++describe('settling a printed bill', () => {
++  test('finalize records the mode paid by and frees the table', async () => {
++    mockRequest.query
++      .mockResolvedValueOnce({
++        recordset: [{ id: BILL_ID, table_id: TABLE_ID, bill_number: 'INV-0001', payment_mode: 'upi' }],
++        rowsAffected: [1],
++      })
++      .mockResolvedValueOnce({ recordset: [], rowsAffected: [1] })
++      .mockResolvedValueOnce({ recordset: [{ ...draftBill, status: 'finalized', payment_mode: 'upi' }], rowsAffected: [1] })
++      .mockResolvedValueOnce({ recordset: [], rowsAffected: [0] });
++
++    const res = await request(app)
++      .put(`/api/bills/${BILL_ID}/finalize`)
++      .set(authHeader())
++      .send({ payment_mode: 'upi' });
++
++    expect(res.status).toBe(200);
++    expect(mockRequest.inputs.payment_mode).toBe('upi');
++    expect(sqlOf(1)).toMatch(/UPDATE tables SET status = 'empty'/);
++  });
++});
+diff --git a/frontend/test/pay_after_print_test.dart b/frontend/test/pay_after_print_test.dart
+new file mode 100644
+index 00000000..15fd5dea
+--- /dev/null
++++ b/frontend/test/pay_after_print_test.dart
+@@ -0,0 +1,67 @@
++import 'package:flutter_test/flutter_test.dart';
++import 'package:Vittam/models/models.dart';
++import 'package:Vittam/services/bill_settings.dart';
++import 'package:Vittam/services/printer_service_native.dart';
++
++// Pay after print: a draft's bill printed WITHOUT a payment mode, handed to
++// the table, settled later with whatever the customer actually pays by.
++
++Bill _bill(String status) => Bill(
++      id: 'b1',
++      businessId: 'biz1',
++      billNumber: 'INV-7',
++      subtotal: 200,
++      taxAmount: 0,
++      discountAmount: 0,
++      total: 200,
++      paymentMode: 'cash',
++      status: status,
++      createdByUserId: 'u1',
++      createdAt: DateTime(2026, 12, 9),
++      items: [
++        BillItem(
++            id: 'a',
++            billId: 'b1',
++            itemName: 'Thali',
++            quantity: 2,
++            unitPrice: 100,
++            lineTotal: 200),
++      ],
++    );
++
++List<String> _texts(Bill bill) => [
++      for (final r in PrinterService.instance
++          .receiptRowsForTest(bill, settings: const BillSettings()))
++        r.cells.map((c) => c.text).join('|'),
++    ];
++
++void main() {
++  test('off until the owner switches it on; round-trips', () {
++    expect(BillSettings.fromJson(null).payAfterPrint, isFalse);
++    final on = BillSettings.fromJson({'pay_after_print': true});
++    expect(on.payAfterPrint, isTrue);
++    expect(BillSettings.fromJson(on.toJson()).payAfterPrint, isTrue);
++  });
++
++  test('a draft prints without a payment line; a settled bill keeps it', () {
++    bool hasPayment(List<String> t) => t.any((l) => l.startsWith('Payment:'));
++    expect(hasPayment(_texts(_bill('finalized'))), isTrue);
++    final draft = _texts(_bill('draft'));
++    expect(hasPayment(draft), isFalse, reason: '$draft');
++    // The amount to pay still prints.
++    expect(draft.any((l) => l.contains('200.00')), isTrue);
++  });
++
++  test('printed_at is read from the server bill', () {
++    Map<String, dynamic> json([Object? printedAt]) => {
++          'id': 'b1', 'business_id': 'biz1', 'bill_number': 'INV-7',
++          'subtotal': 200, 'tax_amount': 0, 'total': 200,
++          'payment_mode': 'cash', 'status': 'draft',
++          'created_at': '2026-12-09T12:00:00Z', 'items': const [],
++          'printed_at': printedAt,
++        };
++    expect(Bill.fromJson(json('2026-12-09T13:05:00.000Z')).printedAt,
++        DateTime.utc(2026, 12, 9, 13, 5));
++    expect(Bill.fromJson(json()).printedAt, isNull);
++  });
++}

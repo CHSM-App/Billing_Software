@@ -36,6 +36,15 @@ const FLAGS = {
   // The item's unit after the quantity ("2 kg"). Off: most shops sell by
   // the piece, and the wider Qty column squeezes item names on 2-inch paper.
   show_units: false,
+  // Pay after print: a draft can be printed WITHOUT a payment mode (a
+  // restaurant's bill in a folder, a retail counter slip) and settled later
+  // with whatever the customer actually pays by. Off: most shops bill and
+  // collect in one step, and the extra button would only confuse them.
+  pay_after_print: false,
+  // Ask price + qty when an item is added: hotels whose rates change per
+  // order. The typed price is the line's price_override, so a cashier the
+  // owner locked out of price edits still bills at catalog.
+  ask_price_on_add: false,
 };
 
 // The shop-wide note printed on every bill ("Free delivery above Rs.500").

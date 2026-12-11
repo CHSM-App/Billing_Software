@@ -122,7 +122,7 @@ async function findOpenDraft(request, businessId, tableId) {
     .input('business_id', sql.UniqueIdentifier, businessId)
     .input('table_id', sql.UniqueIdentifier, tableId)
     .query(`
-      SELECT TOP 1 id, bill_number, customer_phone
+      SELECT TOP 1 id, bill_number, customer_phone, printed_at
       FROM bills
       WHERE business_id = @business_id AND table_id = @table_id AND status = 'draft'
       ORDER BY created_at DESC
@@ -390,6 +390,15 @@ router.post('/:qrToken', orderLimiter, async (req, res) => {
     // the table occupied.
     let draft = await findOpenDraft(transaction.request(), table.business_id, table.table_id);
 
+    if (draft && draft.printed_at) {
+      // Pay after print: the bill was already printed and handed over — a guest
+      // adding to it now would leave the paper bill short. Staff add it instead.
+      throw {
+        httpStatus: 409,
+        code: 'table_billed',
+        message: 'This table is being settled at the counter. Please wait or ask staff.',
+      };
+    }
     if (draft) {
       // A running order already exists on this table. Only the SAME diner (same
       // OTP-verified phone) may add more to it — a different customer must not

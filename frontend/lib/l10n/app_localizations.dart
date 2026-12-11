@@ -2744,6 +2744,36 @@ abstract class AppLocalizations {
   /// **'Hold'**
   String get billingHoldShort;
 
+  /// No description provided for @billingPayLaterShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Bill'**
+  String get billingPayLaterShort;
+
+  /// No description provided for @billingPrintPayLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Print bill, take payment later'**
+  String get billingPrintPayLater;
+
+  /// No description provided for @billingPayLaterOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Printing a bill to pay later needs internet.'**
+  String get billingPayLaterOffline;
+
+  /// No description provided for @billingPayLaterNotPrinted.
+  ///
+  /// In en, this message translates to:
+  /// **'Order saved, but the bill was not printed. Open it again and tap Bill.'**
+  String get billingPayLaterNotPrinted;
+
+  /// No description provided for @openOrdersPrintedAwaitingPayment.
+  ///
+  /// In en, this message translates to:
+  /// **'Bill printed · awaiting payment'**
+  String get openOrdersPrintedAwaitingPayment;
+
   /// No description provided for @billingSettleAmount.
   ///
   /// In en, this message translates to:
@@ -3325,6 +3355,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Prints 2 kg, 1.5 L instead of just 2, 1.5'**
   String get billSetupUnitsSubtitle;
+
+  /// No description provided for @billSetupPayAfterPrint.
+  ///
+  /// In en, this message translates to:
+  /// **'Print bill first, take payment later'**
+  String get billSetupPayAfterPrint;
+
+  /// No description provided for @billSetupPayAfterPrintSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Adds a Bill button on billing: prints the bill without a payment mode to hand to the table or counter. Choose Cash/UPI/Card when you settle it.'**
+  String get billSetupPayAfterPrintSubtitle;
+
+  /// No description provided for @billSetupAskPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask price when adding an item'**
+  String get billSetupAskPrice;
+
+  /// No description provided for @billSetupAskPriceSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'For rates that change every order: tapping an item opens a box to enter its price and quantity.'**
+  String get billSetupAskPriceSubtitle;
 
   /// No description provided for @billSetupUpiQr.
   ///

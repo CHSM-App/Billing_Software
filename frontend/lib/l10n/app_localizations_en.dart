@@ -1481,6 +1481,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get billingHoldShort => 'Hold';
 
   @override
+  String get billingPayLaterShort => 'Bill';
+
+  @override
+  String get billingPrintPayLater => 'Print bill, take payment later';
+
+  @override
+  String get billingPayLaterOffline =>
+      'Printing a bill to pay later needs internet.';
+
+  @override
+  String get billingPayLaterNotPrinted =>
+      'Order saved, but the bill was not printed. Open it again and tap Bill.';
+
+  @override
+  String get openOrdersPrintedAwaitingPayment =>
+      'Bill printed · awaiting payment';
+
+  @override
   String billingSettleAmount(String amount) {
     return 'Settle $amount';
   }
@@ -1823,6 +1841,20 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get billSetupUnitsSubtitle =>
       'Prints 2 kg, 1.5 L instead of just 2, 1.5';
+
+  @override
+  String get billSetupPayAfterPrint => 'Print bill first, take payment later';
+
+  @override
+  String get billSetupPayAfterPrintSubtitle =>
+      'Adds a Bill button on billing: prints the bill without a payment mode to hand to the table or counter. Choose Cash/UPI/Card when you settle it.';
+
+  @override
+  String get billSetupAskPrice => 'Ask price when adding an item';
+
+  @override
+  String get billSetupAskPriceSubtitle =>
+      'For rates that change every order: tapping an item opens a box to enter its price and quantity.';
 
   @override
   String get billSetupUpiQr => 'Payment QR (UPI)';

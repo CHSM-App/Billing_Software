@@ -1,0 +1,185 @@
+diff --git a/frontend/lib/core/startup/startup_router.dart b/frontend/lib/core/startup/startup_router.dart
+index e3af4e88..e627f403 100644
+--- a/frontend/lib/core/startup/startup_router.dart
++++ b/frontend/lib/core/startup/startup_router.dart
+@@ -1,3 +1,5 @@
++import 'dart:async';
++
+ import 'package:flutter/material.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+@@ -39,11 +41,6 @@ Future<Widget> resolveStartupDestination(
+     debugPrint('[STARTUP] offline cleanup skipped: $e');
+   }
+ 
+-  // checkReachable, not a plain 200-only health check: a 429 means the server
+-  // ANSWERED, so the shop is online. Reading it as offline pushed a merely
+-  // rate-limited till down the cached-license path for no reason.
+-  final ok = await checkReachable();
+-
+   // Retry reading the session up to 3 times — SharedPreferences can return
+   // empty on the first read after a cold boot or system-level app kill.
+   bool hasSession = false;
+@@ -74,6 +71,26 @@ Future<Widget> resolveStartupDestination(
+   // Wire connectivity notifier into api.dart
+   final notifier = ref.read(connectivityProvider.notifier);
+   setConnectivityNotifier(notifier);
++
++  // Fast path: a license verified recently enough is already cached, so open
++  // the app now instead of waiting on the network (a slow line held the splash
++  // for 15–40 s). MainShell runs the online check right after it opens and
++  // still blocks on whatever the server says. Grace / blocked / no cache take
++  // the online path below, as before.
++  final cached = await LicenseService.instance.checkCached();
++  if (cached.state == LicenseState.allowed) {
++    // Not awaited: only marks the app offline when the server is unreachable,
++    // so the first sale on a dead line saves offline instead of waiting 15 s.
++    unawaited(checkReachable().then((ok) {
++      if (!ok) notifier.markOffline();
++    }));
++    return MainShell(licenseStatus: cached);
++  }
++
++  // checkReachable, not a plain 200-only health check: a 429 means the server
++  // ANSWERED, so the shop is online. Reading it as offline pushed a merely
++  // rate-limited till down the cached-license path for no reason.
++  final ok = await checkReachable();
+   if (!ok) notifier.markOffline();
+ 
+   // --- License check ---
+diff --git a/frontend/lib/services/license_service.dart b/frontend/lib/services/license_service.dart
+index aea6fc56..cb6db806 100644
+--- a/frontend/lib/services/license_service.dart
++++ b/frontend/lib/services/license_service.dart
+@@ -133,6 +133,11 @@ class LicenseService {
+     return await _checkOffline();
+   }
+ 
++  /// The cached license only — no network. Startup opens straight into the app
++  /// on `allowed` and leaves the online check to the shell; anything else goes
++  /// through [check]. Never throws (see [_checkOffline]).
++  Future<LicenseStatus> checkCached() => _checkOffline();
++
+   // Last error message — shown on the blocked screen when online check fails
+   String? lastOnlineError;
+ 
+diff --git a/frontend/lib/screens/main_shell.dart b/frontend/lib/screens/main_shell.dart
+index 63fb437e..19ada818 100644
+--- a/frontend/lib/screens/main_shell.dart
++++ b/frontend/lib/screens/main_shell.dart
+@@ -9,6 +9,7 @@ import '../api.dart' show setConnectivityNotifier;
+ import '../providers.dart';
+ import '../theme/app_theme.dart';
+ import '../services/sync_service.dart';
++import '../services/bill_settings.dart';
+ import '../services/license_service.dart';
+ import '../services/realtime_service.dart';
+ import '../services/notification_service.dart';
+@@ -73,7 +74,12 @@ class _MainShellState extends ConsumerState<MainShell>
+     // Legal terms: ask now if the check that led here already said so, and
+     // again whenever ANY later license check (resume, Settings, …) says so.
+     LicenseService.instance.termsRequired.addListener(_maybeAskTerms);
+-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeAskTerms());
++    WidgetsBinding.instance.addPostFrameCallback((_) {
++      _maybeAskTerms();
++      // Startup opens straight from the cached license (see
++      // resolveStartupDestination), so the online check happens here instead.
++      _recheckDeviceAccess();
++    });
+     _railAnimController = AnimationController(
+       duration: const Duration(milliseconds: 400),
+       vsync: this,
+@@ -218,6 +224,40 @@ class _MainShellState extends ConsumerState<MainShell>
+       // next login.
+       await ref.read(sessionProvider.notifier).refresh();
+       if (!mounted) return;
++      // Billing Setup the check just synced from the owner.
++      ref.invalidate(billSettingsProvider);
++
++      // Token rejected and unrecoverable — going online won't fix it. Same as
++      // startup: back to login.
++      if (status.sessionInvalid) {
++        await ref.read(sessionProvider.notifier).clear();
++        if (!mounted) return;
++        Navigator.of(context).pushAndRemoveUntil(
++          MaterialPageRoute(builder: (_) => const LoginScreen()),
++          (_) => false,
++        );
++        return;
++      }
++
++      // Subscription expired/suspended/not yet active on the server. Startup
++      // no longer waits for this (it opens from cache), so enforce it here.
++      // blockedOffline is deliberately ignored: an unreachable server must
++      // never stop a till that is already billing.
++      if (status.state == LicenseState.blockedSubscription ||
++          status.state == LicenseState.blockedPending) {
++        Navigator.of(context).pushAndRemoveUntil(
++          MaterialPageRoute(
++            builder: (_) => LicenseBlockedScreen(
++              reason: status.state,
++              onUnblocked: (ctx, s) => Navigator.of(ctx).pushReplacement(
++                MaterialPageRoute(builder: (_) => MainShell(licenseStatus: s)),
++              ),
++            ),
++          ),
++          (_) => false,
++        );
++        return;
++      }
+ 
+       // The role this device is running as, versus the role the server says it
+       // has right now. They differ when an owner changed it mid-session — and
+diff --git a/frontend/lib/features/splash/vittam_splash_screen.dart b/frontend/lib/features/splash/vittam_splash_screen.dart
+index d614940e..9c3d6fe2 100644
+--- a/frontend/lib/features/splash/vittam_splash_screen.dart
++++ b/frontend/lib/features/splash/vittam_splash_screen.dart
+@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+ import '../../core/update/update_provider.dart';
++import '../../core/update/update_state.dart';
+ import '../../core/startup/startup_router.dart';
+ import '../update/vittam_update_dialog.dart';
+ import '../../l10n/l10n_ext.dart';
+@@ -72,6 +73,11 @@ class _VittamSplashScreenState extends ConsumerState<VittamSplashScreen>
+       },
+     );
+ 
++    // Started now, alongside the bootstrap, so the Windows manifest fetch has
++    // the splash time too instead of starting after it.
++    // ignore(): a failure after the gate gave up must not surface as unhandled.
++    final updateFuture = ref.read(updateCheckProvider.future)..ignore();
++
+     // Hold the splash for at least 2 seconds for brand presence.
+     await Future.delayed(_minSplashDuration);
+     if (!mounted) return;
+@@ -79,7 +85,7 @@ class _VittamSplashScreenState extends ConsumerState<VittamSplashScreen>
+     // Firebase Remote Config decides WHETHER an update is needed and whether
+     // it's forced (with a custom message). If it forces, the gate blocks and we
+     // do NOT enter the app; the dialog's "Update now" opens the Play Store.
+-    final proceed = await _remoteConfigGate();
++    final proceed = await _remoteConfigGate(updateFuture);
+     if (!proceed) return; // forced update — stay on the gate
+ 
+     // Wait for the bootstrap to finish (usually already done by now), then
+@@ -105,7 +111,7 @@ class _VittamSplashScreenState extends ConsumerState<VittamSplashScreen>
+ 
+   /// Reads the RC-driven update decision and shows [VittamUpdateDialog].
+   /// Returns true if the app may proceed, false if a FORCED update blocks it.
+-  Future<bool> _remoteConfigGate() async {
++  Future<bool> _remoteConfigGate(Future<UpdateState> updateFuture) async {
+     // Android updates via the Play Store, iOS via the App Store, Windows via
+     // the release installer. Web/other desktop have no update path — open.
+     if (kIsWeb ||
+@@ -115,7 +121,9 @@ class _VittamSplashScreenState extends ConsumerState<VittamSplashScreen>
+       return true;
+     }
+     try {
+-      final state = await ref.read(updateCheckProvider.future);
++      // Capped: a slow line must not hold the splash. A timeout lands in the
++      // catch below and opens the app; the prompt shows on the next launch.
++      final state = await updateFuture.timeout(const Duration(seconds: 3));
+       if (!state.updateAvailable) return true;
+ 
+       if (!mounted) return true;

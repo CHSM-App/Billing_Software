@@ -85,8 +85,13 @@ class ReceiptOutput {
   }) async {
     // A draft (held order / open table) is not a bill yet — its lines and
     // total can still change — so it must never leave the shop as a receipt.
-    // Guarded here, the one place every print path goes through.
-    bills = bills.where((b) => b.status != 'draft').toList();
+    // Guarded here, the one place every print path goes through. The one
+    // exception is pay after print: a draft the server has just stamped
+    // printed_at on (PUT /bills/:id/mark-printed) is the bill handed to the
+    // table — printed without a payment line, settled later.
+    bills = bills
+        .where((b) => b.status != 'draft' || b.printedAt != null)
+        .toList();
     if (bills.isEmpty) return;
     final size = await getPaperSize();
     final (settings, address, phone, fssai, note) =

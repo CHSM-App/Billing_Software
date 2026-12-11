@@ -1477,6 +1477,23 @@ class AppLocalizationsMr extends AppLocalizations {
   String get billingHoldShort => 'होल्ड';
 
   @override
+  String get billingPayLaterShort => 'बिल';
+
+  @override
+  String get billingPrintPayLater => 'बिल प्रिंट करा, पैसे नंतर घ्या';
+
+  @override
+  String get billingPayLaterOffline =>
+      'नंतर पैसे घेण्यासाठी बिल प्रिंट करायला इंटरनेट हवे.';
+
+  @override
+  String get billingPayLaterNotPrinted =>
+      'ऑर्डर सेव्ह झाली, पण बिल प्रिंट झाले नाही. ऑर्डर पुन्हा उघडून \'बिल\' दाबा.';
+
+  @override
+  String get openOrdersPrintedAwaitingPayment => 'बिल दिले · पैसे बाकी';
+
+  @override
   String billingSettleAmount(String amount) {
     return '$amount घ्या';
   }
@@ -1818,6 +1835,20 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String get billSetupUnitsSubtitle => 'फक्त 2, 1.5 ऐवजी 2 kg, 1.5 L असे छापेल';
+
+  @override
+  String get billSetupPayAfterPrint => 'आधी बिल प्रिंट, पैसे नंतर';
+
+  @override
+  String get billSetupPayAfterPrintSubtitle =>
+      'बिलिंगवर \'बिल\' बटण येईल: पेमेंट मोडशिवाय बिल प्रिंट करून टेबल/काउंटरला द्या. पैसे घेताना Cash/UPI/Card निवडा.';
+
+  @override
+  String get billSetupAskPrice => 'आयटम घालताना किंमत विचारा';
+
+  @override
+  String get billSetupAskPriceSubtitle =>
+      'दर प्रत्येक ऑर्डरला बदलत असल्यास: आयटमवर टॅप केल्यावर किंमत आणि नग टाकण्यासाठी बॉक्स उघडेल.';
 
   @override
   String get billSetupUpiQr => 'पेमेंट QR (UPI)';

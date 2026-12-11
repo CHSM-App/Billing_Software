@@ -372,6 +372,14 @@ class _BillingSetupScreenState extends ConsumerState<BillingSetupScreen> {
                 ),
               ),
           ]),
+          // Not something printed — how billing works: print first, take
+          // the money later. Pairs with the UPI QR below.
+          _card([
+            _check('pay_after_print', s.payAfterPrint, Icons.schedule_send_outlined,
+                l10n.billSetupPayAfterPrint, l10n.billSetupPayAfterPrintSubtitle),
+            _check('ask_price_on_add', s.askPriceOnAdd, Icons.edit_note,
+                l10n.billSetupAskPrice, l10n.billSetupAskPriceSubtitle),
+          ]),
           _card([
             _check('show_upi_qr', s.showUpiQr, Icons.qr_code_2,
                 l10n.billSetupUpiQr, l10n.billSetupUpiQrSubtitle),

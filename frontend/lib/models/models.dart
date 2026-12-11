@@ -792,6 +792,9 @@ class Bill {
   /// When the sale was finalized. Null for a draft, and for an unsynced
   /// offline bill (its [createdAt] already is the moment it was finalized).
   final DateTime? finalizedAt;
+  /// Pay after print: when this unpaid draft's bill was printed and handed
+  /// over. Null when not printed, or edited since.
+  final DateTime? printedAt;
   final List<BillItem> items;
 
   /// The bill's date: what it prints as "Date" and what history and reports
@@ -960,6 +963,7 @@ class Bill {
     this.priceListId,
     required this.createdAt,
     this.finalizedAt,
+    this.printedAt,
     required this.items,
     // Absent on every bill that did not come from the online store, and on the
     // lighter bill shapes the credit endpoints return.
@@ -1011,6 +1015,9 @@ class Bill {
         finalizedAt: j['finalized_at'] == null
             ? null
             : DateTime.tryParse('${j['finalized_at']}'),
+        printedAt: j['printed_at'] == null
+            ? null
+            : DateTime.tryParse('${j['printed_at']}'),
         onlinePaidAmount:
             double.tryParse('${j['online_paid_amount'] ?? 0}') ?? 0.0,
         onlinePaymentTxnId: j['online_payment_txn_id'] as String?,

@@ -230,6 +230,30 @@ async function recomputeRoundOff(transaction, billId, roundOffEnabled) {
     `);
 }
 
+// Pay after print: an edited draft no longer matches the bill that was handed
+// over, so it goes back to "not printed" and its table from 'billed' back to
+// 'occupied' — staff print it again. With [payableBefore], only when the
+// payable (total − discount + round-off) moved off it. Returns the freed
+// table's id (for the 'tables' broadcast), or null when nothing changed.
+async function clearPrinted(transaction, billId, businessId, payableBefore = null) {
+  const r = await transaction.request()
+    .input('id', sql.UniqueIdentifier, billId)
+    .input('business_id', sql.UniqueIdentifier, businessId)
+    .input('before', sql.Decimal(12, 2), payableBefore)
+    .query(`
+      DECLARE @t TABLE (table_id UNIQUEIDENTIFIER NULL);
+      UPDATE bills SET printed_at = NULL
+      OUTPUT INSERTED.table_id INTO @t
+      WHERE id = @id AND business_id = @business_id AND printed_at IS NOT NULL
+        AND (@before IS NULL OR total - discount_amount + round_off <> @before);
+      UPDATE tables SET status = 'occupied'
+      WHERE business_id = @business_id AND status = 'billed'
+        AND id IN (SELECT table_id FROM @t);
+      SELECT table_id FROM @t;
+    `);
+  return r.recordset[0] ? r.recordset[0].table_id || null : null;
+}
+
 // Build a parameterized IN clause for an array of UUIDs.
 // Returns { clause: '@p0,@p1,...', bind: (request) => request }
 // Usage: const { clause, bind } = inParams(ids); bind(request); ... WHERE id IN (${clause})
@@ -732,6 +756,7 @@ async function fetchBill(billId, businessId) {
              b.subtotal, b.tax_amount, b.discount_amount, b.charges_amount, b.additional_charges,
              b.warranty_extra_data,
              b.total, b.round_off, b.payment_mode, b.status, b.price_list_id,
+             b.printed_at,
              b.payment_status, b.settled_at, b.settled_payment_mode, b.credit_amount,
              b.credit_collected,
              b.created_by_user_id, b.created_at, b.finalized_at, b.receipt_token,
@@ -1390,6 +1415,7 @@ router.get('/drafts', requireAuth, async (req, res) => {
                b.subtotal, b.tax_amount, b.discount_amount, b.charges_amount, b.additional_charges,
              b.warranty_extra_data,
                b.total, b.round_off, b.payment_mode, b.status, b.price_list_id,
+               b.printed_at,
                b.created_by_user_id, b.created_at, b.receipt_token,
                -- See the single-bill query above: an accepted online order
                -- carries its advance and UPI reference here, which is what the
@@ -1899,6 +1925,51 @@ router.put('/:id/finalize', requireAuth, cashierOrOwner, async (req, res) => {
   }
 });
 
+// PUT /api/bills/:id/mark-printed
+//
+// Pay after print (Billing Setup): the draft's bill was printed WITHOUT a
+// payment mode and handed over; the customer pays later and the bill is
+// finalized then, with the mode actually used. Stamps printed_at and shows the
+// table as 'billed' until finalize/void frees it. Editing the draft clears the
+// stamp (add-items / update-items), so a changed bill is printed again.
+router.put('/:id/mark-printed', requireAuth, async (req, res) => {
+  try {
+    await poolConnect;
+    const result = await pool.request()
+      .input('id', sql.UniqueIdentifier, req.params.id)
+      .input('business_id', sql.UniqueIdentifier, req.user.business_id)
+      .query(`
+        UPDATE bills SET printed_at = SYSUTCDATETIME()
+        OUTPUT INSERTED.table_id
+        WHERE id = @id AND business_id = @business_id AND status = 'draft'
+      `);
+    if (result.rowsAffected[0] === 0) {
+      return res.status(404).json({ error: 'Draft bill not found' });
+    }
+    const tableId = result.recordset[0].table_id;
+    if (tableId) {
+      // Only while the bill is still open: a finalize landing between the two
+      // statements has already freed the table, and 'billed' with no bill
+      // would block QR orders on it.
+      await pool.request()
+        .input('id', sql.UniqueIdentifier, req.params.id)
+        .input('table_id', sql.UniqueIdentifier, tableId)
+        .input('business_id', sql.UniqueIdentifier, req.user.business_id)
+        .query(`
+          UPDATE tables SET status = 'billed'
+          WHERE id = @table_id AND business_id = @business_id
+            AND EXISTS (SELECT 1 FROM bills
+                        WHERE id = @id AND business_id = @business_id AND status = 'draft')
+        `);
+    }
+    broadcast(req.user.business_id, { type: tableId ? 'tables' : 'drafts' });
+    return res.json(await fetchBill(req.params.id, req.user.business_id));
+  } catch (err) {
+    logger.error({ err }, 'Mark bill printed error');
+    return res.status(500).json({ error: 'Failed to mark bill printed' });
+  }
+});
+
 // PUT /api/bills/:id/add-items
 router.put('/:id/add-items', requireAuth, async (req, res) => {
   const { items } = req.body;
@@ -2109,8 +2180,10 @@ router.put('/:id/add-items', requireAuth, async (req, res) => {
 
       addedLineItems = lineItems;
       await snapshotBillCosts(transaction, req.user.business_id, req.params.id);
+      const unprintedTable = await clearPrinted(transaction, req.params.id, req.user.business_id);
       await transaction.commit();
       if (inventoryEnabled) broadcast(req.user.business_id, { type: 'stock' });
+      if (unprintedTable) broadcast(req.user.business_id, { type: 'tables' });
 
       // Collect targets that just crossed below their threshold, send one
       // notification. Handles variant lines via their own stock/threshold.
@@ -2193,7 +2266,8 @@ router.put('/:id/update-items', requireAuth, async (req, res) => {
         .input('id', sql.UniqueIdentifier, req.params.id)
         .input('business_id', sql.UniqueIdentifier, req.user.business_id)
         .query(`
-          SELECT b.id, b.status, bs.inventory_enabled, bs.round_off_enabled, bs.gst_enabled, bs.staff_can_edit_price, bs.batch_tracking_enabled
+          SELECT b.id, b.status, bs.inventory_enabled, bs.round_off_enabled, bs.gst_enabled, bs.staff_can_edit_price, bs.batch_tracking_enabled,
+                 b.total - b.discount_amount + b.round_off AS payable
           FROM bills b
           JOIN businesses bs ON bs.id = b.business_id
           WHERE b.id = @id AND b.business_id = @business_id
@@ -2207,6 +2281,7 @@ router.put('/:id/update-items', requireAuth, async (req, res) => {
         await transaction.rollback();
         return res.status(409).json({ error: 'Can only update items on a draft bill' });
       }
+      const payableBefore = billCheck.recordset[0].payable;
       const inventoryEnabled = billCheck.recordset[0].inventory_enabled;
       const batchesOn = !!inventoryEnabled && !!billCheck.recordset[0].batch_tracking_enabled;
       const roundOffEnabled = !!billCheck.recordset[0].round_off_enabled;
@@ -2487,6 +2562,10 @@ router.put('/:id/update-items', requireAuth, async (req, res) => {
 
       replacementLineItems = lineItems;
       await snapshotBillCosts(transaction, req.user.business_id, req.params.id);
+      // The app re-sends the whole cart on every Hold and before every settle,
+      // so only a changed amount un-prints the bill. The 'tables' broadcast
+      // below covers a table this freed.
+      await clearPrinted(transaction, req.params.id, req.user.business_id, payableBefore);
       await transaction.commit();
       if (inventoryEnabled) broadcast(req.user.business_id, { type: 'stock' });
     } catch (err) {

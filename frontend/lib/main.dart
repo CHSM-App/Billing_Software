@@ -68,10 +68,21 @@ class BillingApp extends ConsumerWidget {
       // A large phone-wide font setting (common on cashier phones) blew every
       // screen up until the cart and totals no longer fit. Allow a little
       // enlargement for readability, but not past 1.1×.
-      builder: (context, child) => MediaQuery.withClampedTextScaling(
-        maxScaleFactor: 1.1,
-        child: child!,
-      ),
+      // iOS renders the same sizes visibly smaller, so it gets a fixed 1.15× on top.
+      builder: (context, child) {
+        if (defaultTargetPlatform != TargetPlatform.iOS) {
+          return MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.1,
+            child: child!,
+          );
+        }
+        final mq = MediaQuery.of(context);
+        final userScale = mq.textScaler.clamp(maxScaleFactor: 1.1).scale(14) / 14;
+        return MediaQuery(
+          data: mq.copyWith(textScaler: TextScaler.linear(userScale * 1.15)),
+          child: child!,
+        );
+      },
       locale: language.locale,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,

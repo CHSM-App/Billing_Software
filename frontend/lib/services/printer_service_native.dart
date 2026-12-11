@@ -2088,8 +2088,9 @@ class PrinterService {
       out.add((labels?.totalPaid ?? 'Total:',
           rs(grandTotal + bill.collectedTotal), true));
     }
-    // A quotation takes no money, so it has no payment line.
-    if (bill.status == 'quotation') return out;
+    // A quotation takes no money, so it has no payment line; nor does a
+    // draft printed to pay later — the mode is only known once it's paid.
+    if (bill.status == 'quotation' || bill.status == 'draft') return out;
     final tendered = bill.tendered;
     final many = tendered.length > 1;
     out.add((labels?.payment ?? 'Payment:',

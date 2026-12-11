@@ -826,14 +826,15 @@ class InvoicePdf {
                   style: pw.TextStyle(
                       fontSize: 10, fontWeight: pw.FontWeight.bold)),
               pw.SizedBox(height: 10),
-              // A quotation takes no money, so it has no payment mode.
-              if (bill.status != 'quotation')
+              // A quotation takes no money, so it has no payment mode; nor
+              // does a draft printed to pay later (mode unknown until paid).
+              if (bill.status != 'quotation' && bill.status != 'draft')
               pw.Text('Payment mode',
                   style: const pw.TextStyle(fontSize: 9)),
               // A split bill: "Cash Rs.300.00 + Credit Rs.200.00" (Rs., not
               // ₹ — the base PDF font has no ₹ glyph). With old dues collected
               // it is everything handed over, not just this bill's share.
-              if (bill.status != 'quotation')
+              if (bill.status != 'quotation' && bill.status != 'draft')
               pw.Text(
                   bill.tendered.length > 1 || bill.collected.isNotEmpty
                       ? bill.tendered

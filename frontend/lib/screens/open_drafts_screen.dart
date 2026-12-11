@@ -492,6 +492,31 @@ class _DraftTicketState extends State<_DraftTicket> {
                             ],
                           ),
                         ],
+                        // Pay after print: the bill is already with the
+                        // customer — this one is waiting to be settled.
+                        if (draft.printedAt != null) ...[
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              const SizedBox(width: 28),
+                              const Icon(Icons.receipt_long_outlined,
+                                  size: 13, color: AppColors.info),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  l10n.openOrdersPrintedAwaitingPayment,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.info,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),

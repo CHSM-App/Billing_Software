@@ -32,6 +32,14 @@ class BillSettings {
   final String upiId;
   /// The item's unit after the quantity on a printed bill — see [qty].
   final bool showUnits;
+  /// Pay after print: the billing screen gets a "Print bill (pay later)"
+  /// action that prints the draft WITHOUT a payment mode; it is settled later
+  /// with the mode actually paid by. Not a print option — a billing flow
+  /// switch, kept here so staff devices follow the owner's choice.
+  final bool payAfterPrint;
+  /// Ask price + qty in a popup whenever an item is added to the bill —
+  /// hotels whose rates change per order. A billing flow switch, like above.
+  final bool askPriceOnAdd;
   final String note;
   /// Shop-wide "+ Add detail" labels prefilled on every bill ("Vehicle No").
   final List<String> detailLabels;
@@ -60,6 +68,8 @@ class BillSettings {
     this.showUpiQr = false,
     this.upiId = '',
     this.showUnits = false,
+    this.payAfterPrint = false,
+    this.askPriceOnAdd = false,
     this.note = '',
     this.detailLabels = const [],
     this.altPhone = '',
@@ -86,6 +96,8 @@ class BillSettings {
       showUpiQr: f('show_upi_qr', false),
       upiId: j?['upi_id'] is String ? j!['upi_id'] as String : '',
       showUnits: f('show_units', false),
+      payAfterPrint: f('pay_after_print', false),
+      askPriceOnAdd: f('ask_price_on_add', false),
       note: j?['note'] is String ? j!['note'] as String : '',
       detailLabels: j?['detail_labels'] is List
           ? (j!['detail_labels'] as List).whereType<String>().toList()
@@ -114,6 +126,8 @@ class BillSettings {
         'show_upi_qr': showUpiQr,
         'upi_id': upiId,
         'show_units': showUnits,
+        'pay_after_print': payAfterPrint,
+        'ask_price_on_add': askPriceOnAdd,
         'note': note,
         'detail_labels': detailLabels,
         'alt_phone': altPhone,

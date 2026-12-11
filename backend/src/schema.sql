@@ -260,6 +260,9 @@ CREATE TABLE bills (
     -- Who settled it ("Billed by" on receipts/History). Migration 057; NULL on
     -- older bills, which fall back to created_by_user_id when read.
     finalized_by_user_id UNIQUEIDENTIFIER NULL,
+    -- Pay after print (migration 085): when an unpaid draft was printed for the
+    -- table. NULL = not printed, or edited since.
+    printed_at          DATETIME2        NULL,
     price_list_id       UNIQUEIDENTIFIER NULL,     -- list the bill was priced with (migration 059); no FK
     client_bill_id      NVARCHAR(36)     NULL,     -- idempotency key from Flutter offline queue (UUID v4)
     created_at          DATETIME2        NOT NULL DEFAULT GETUTCDATE(),
