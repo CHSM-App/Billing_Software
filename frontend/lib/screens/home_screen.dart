@@ -1832,6 +1832,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final canEdit = ref.read(canEditPricesProvider);
     final priceCtrl = TextEditingController(text: _trimQty(price));
     final qtyCtrl = TextEditingController(text: _trimQty(line?.quantity ?? 1));
+    // Select the whole value on focus (autofocus or tap) so typing replaces
+    // the old price/qty instead of the user erasing it first.
+    FocusNode selectAllOnFocus(TextEditingController c) {
+      final f = FocusNode();
+      f.addListener(() {
+        if (f.hasFocus) {
+          c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length);
+        }
+      });
+      return f;
+    }
+    final priceFocus = selectAllOnFocus(priceCtrl);
+    final qtyFocus = selectAllOnFocus(qtyCtrl);
     final l10n = context.l10n;
     final result = await showDialog<(double, double)>(
       context: context,
@@ -1852,6 +1865,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               TextField(
                 controller: priceCtrl,
+                focusNode: priceFocus,
                 enabled: canEdit,
                 autofocus: canEdit,
                 keyboardType:
@@ -1863,6 +1877,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               const SizedBox(height: 12),
               TextField(
                 controller: qtyCtrl,
+                focusNode: qtyFocus,
                 autofocus: !canEdit,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
