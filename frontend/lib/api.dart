@@ -1176,8 +1176,12 @@ Future<Map<String, dynamic>> finalizeBill(String id,
     // Warranty details captured at billing time (migration 065) — e.g. a
     // tyre's vehicle KM reading. Covers settling a draft that was held
     // before these were typed in.
-    List<Map<String, String>>? warrantyExtraData}) async {
+    List<Map<String, String>>? warrantyExtraData,
+    // Back-dated sale time (temporary bill-date-picker build).
+    DateTime? finalizedAt}) async {
   final body = <String, dynamic>{
+    if (finalizedAt != null)
+      'finalized_at': finalizedAt.toUtc().toIso8601String(),
     if (paymentMode != null) 'payment_mode': paymentMode,
     if (payments != null) 'payments': payments,
     if (collect != null && collect.isNotEmpty)

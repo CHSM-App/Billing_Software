@@ -4,6 +4,9 @@ One user needs to back-date bills (any past date and time) for a while. It's
 shipped as a separate Windows exe. The frontend is meant to be reverted
 afterwards; the backend part can stay.
 
+Re-applied on 2026-12-12 (`git apply docs/experiments/bill-date-picker.patch`)
+for an APK build, alongside the b2b_b2c_flag toggle. Revert both afterwards.
+
 ## What changed
 
 **Frontend** (`bill-date-picker.patch`, temporary)
