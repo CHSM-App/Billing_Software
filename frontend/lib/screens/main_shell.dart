@@ -29,6 +29,7 @@ import 'license_screen.dart';
 import 'login_screen.dart';
 import 'terms_accept_screen.dart';
 import '../providers/open_drafts_provider.dart';
+import '../providers/start_page_provider.dart';
 
 class MainShell extends ConsumerStatefulWidget {
   final int initialIndex;
@@ -42,6 +43,11 @@ class MainShell extends ConsumerStatefulWidget {
 class _MainShellState extends ConsumerState<MainShell>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   int _index = 0;
+
+  /// The user's chosen start page (Settings → Start page): where the app
+  /// opens, and where back/Esc returns to. Billing (0) unless set.
+  int _homeIndex = 0;
+  bool _startApplied = false;
 
   /// The nav items from the last build — see _openOnlineOrders.
   List<NavItem> _navItems = const [];
@@ -351,7 +357,7 @@ class _MainShellState extends ConsumerState<MainShell>
 
   /// Windows: Esc works like the back arrow. Pops the page on top (respecting
   /// its PopScope, e.g. an unsaved-bill prompt); at the shell's own level it
-  /// returns to Billing, and on Billing it does nothing — Esc never exits.
+  /// returns to the home tab, and there it does nothing — Esc never exits.
   ///
   /// Dialogs, sheets and menus (PopupRoutes) are left to Flutter's own Esc
   /// handling, which honours barrierDismissible. Returns true only when it
@@ -376,11 +382,11 @@ class _MainShellState extends ConsumerState<MainShell>
       nav.maybePop();
       return true;
     }
-    if (_index != 0) {
+    if (_index != _homeIndex) {
       // Drop keyboard focus too: the key press flips Flutter into keyboard
       // highlight mode, and a still-focused rail item would stay greyed out.
       FocusManager.instance.primaryFocus?.unfocus();
-      setState(() => _index = 0);
+      setState(() => _index = _homeIndex);
       return true;
     }
     return false;
@@ -550,6 +556,19 @@ class _MainShellState extends ConsumerState<MainShell>
     ];
   }
 
+  /// Nav index of start page [page]; Billing (0) when this user has no such tab.
+  static int _startIndex(List<NavItem> items, String page) {
+    final i = items.indexWhere((n) => switch (page) {
+          'items' => n.screen is ItemsScreen,
+          'kitchen' => n.screen is KitchenScreen,
+          'warranty' => n.screen is WarrantyScreen,
+          'tables' || 'openOrders' || 'online' || 'credit' =>
+            n.screen is OrdersScreen,
+          _ => false,
+        });
+    return i < 0 ? 0 : i;
+  }
+
   void _onNav(int i) {
     if (i == _index) return;
     // Opening the Kitchen tab reloads its queue (and so the badge count).
@@ -632,9 +651,26 @@ class _MainShellState extends ConsumerState<MainShell>
           }
         });
 
+        // Hold the splash until the start page is read, so the app doesn't
+        // flash Billing before jumping to the chosen page.
+        final startPage = ref.watch(startPageProvider);
+        if (startPage == null) return const SplashLoadingView();
+
         final isWide = MediaQuery.of(context).size.width >= 720;
         final items = _buildNavItems(session.userRole, session.businessType,
             wide: isWide);
+        _homeIndex = _startIndex(items, startPage);
+        if (!_startApplied) {
+          _startApplied = true;
+          if (widget.initialIndex == 0) _index = _homeIndex;
+          if (items[_homeIndex].screen is OrdersScreen) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) {
+                ref.read(ordersStartTabProvider.notifier).state = startPage;
+              }
+            });
+          }
+        }
         // Kept so a notification tap can find the Orders tab's index without
         // rebuilding the list outside build().
         _navItems = items;
@@ -658,14 +694,14 @@ class _MainShellState extends ConsumerState<MainShell>
         final graceDays = widget.licenseStatus?.graceDaysRemaining ?? 0;
 
         // Back behaviour: from any bottom-bar tab, the first back press returns
-        // to Billing (the home tab, index 0). Only a back press while already
-        // on Billing is allowed to pop the shell and exit the app.
-        final onHomeTab = safeIndex == 0;
+        // to the home tab (the chosen start page, Billing by default). Only a
+        // back press while already there is allowed to pop the shell and exit.
+        final onHomeTab = safeIndex == _homeIndex;
         return PopScope(
           canPop: onHomeTab,
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
-            setState(() => _index = 0);
+            setState(() => _index = _homeIndex);
           },
           child: Scaffold(
           // Content runs under the floating glass bar (narrow layout). The

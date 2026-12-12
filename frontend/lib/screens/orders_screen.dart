@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../l10n/l10n_ext.dart';
 import '../providers.dart';
 import '../providers/open_drafts_provider.dart';
+import '../providers/start_page_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bottom_nav_bar.dart';
 import '../widgets/floating_bar_physics.dart';
@@ -354,6 +355,19 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen>
         final t = _tabs.indexOf(_OrdersTab.tables);
         final i = t >= 0 ? t : _tabs.indexOf(_OrdersTab.openOrders);
         if (i >= 0 && _tabController!.index != i) _tabController!.animateTo(i);
+      });
+    }
+
+    // ...and the user's start page is one of these sub-tabs (app launch).
+    // Jumps without animating; a sub-tab this shop doesn't have stays put.
+    final startTab = ref.watch(ordersStartTabProvider);
+    if (startTab != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(ordersStartTabProvider.notifier).state = null;
+        final i = _tabs.indexOf(
+            _OrdersTab.values.asNameMap()[startTab] ?? _OrdersTab.openOrders);
+        if (i >= 0) _tabController!.index = i;
       });
     }
 

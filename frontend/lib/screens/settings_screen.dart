@@ -13,6 +13,7 @@ import '../utils/platform_utils.dart' show isIOS;
 import '../l10n/l10n_ext.dart';
 import '../providers.dart';
 import '../providers/open_drafts_provider.dart';
+import '../providers/start_page_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/jpeg_compress.dart';
 import '../widgets/app_widgets.dart';
@@ -690,6 +691,19 @@ class _SettingsContentState extends State<_SettingsContent>
                       subtitle: language.nativeLabel,
                       onTap: () => showLanguagePicker(context),
                     ),
+                    // Kitchen chefs only have the Kitchen tab — nothing to pick.
+                    if (!isKitchen) ...[
+                      const SizedBox(height: AppSpacing.space8),
+                      _buildNavCard(
+                        context,
+                        icon: Icons.home_outlined,
+                        iconColor: AppColors.primary,
+                        title: l10n.settingsStartPage,
+                        subtitle: _startPageLabel(
+                            widget.ref.watch(startPageProvider) ?? 'billing'),
+                        onTap: _showStartPagePicker,
+                      ),
+                    ],
 
                     // A cashier's own order alerts. They have no Settings
                     // screen, so the switch lives here; the owner's are in
@@ -1081,6 +1095,76 @@ class _SettingsContentState extends State<_SettingsContent>
           ],
         ],
       ),
+    );
+  }
+
+  String _startPageLabel(String page) {
+    final l10n = context.l10n;
+    return switch (page) {
+      'items' => l10n.navItems,
+      'tables' => l10n.ordersTabTables,
+      'openOrders' => l10n.ordersTabOpenOrders,
+      'online' => l10n.onlineOrdersTab,
+      'credit' => l10n.ordersTabCredit,
+      'kitchen' => l10n.navKitchen,
+      'warranty' => l10n.navWarranty,
+      _ => l10n.navBilling,
+    };
+  }
+
+  /// Lists only the pages this user's nav actually has (same rules as
+  /// MainShell._buildNavItems / OrdersScreen's sub-tabs).
+  void _showStartPagePicker() {
+    final session = widget.session;
+    final type = session.businessType as String;
+    final isRestaurant =
+        type == 'restaurant_with_tables' || type == 'restaurant_no_tables';
+    final available = startPages.where((p) => switch (p) {
+          'items' => session.userRole == 'owner',
+          'tables' => type == 'restaurant_with_tables',
+          'online' => session.storeEnabled == true,
+          'kitchen' => isRestaurant,
+          'warranty' => widget.ref.read(warrantyEnabledProvider),
+          _ => true,
+        });
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(AppRadius.large)),
+      ),
+      builder: (sheet) => Consumer(builder: (sheet, ref, _) {
+        final current = ref.watch(startPageProvider) ?? 'billing';
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.space16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(context.l10n.settingsStartPage,
+                    style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: AppSpacing.space4),
+                Text(context.l10n.settingsStartPageHint,
+                    style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: AppSpacing.space8),
+                for (final p in available)
+                  ListTile(
+                    title: Text(_startPageLabel(p)),
+                    trailing: p == current
+                        ? const Icon(Icons.check, color: AppColors.primary)
+                        : null,
+                    onTap: () {
+                      ref.read(startPageProvider.notifier).set(p);
+                      Navigator.pop(sheet);
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      }),
     );
   }
 

@@ -290,6 +290,8 @@
   "settingsPrivacyPolicy": "Privacy Policy",
   "settingsPrivacyPolicySubtitle": "How we handle your data",
   "settingsLanguage": "Language",
+  "settingsStartPage": "Start page",
+  "settingsStartPageHint": "The page the app opens on",
   "settingsConfirmSettle": "Confirm before settling",
   "settingsConfirmSettleSubtitle": "Ask once more before a bill is settled",
   "settingsBillDiscount": "Discount on whole bill",

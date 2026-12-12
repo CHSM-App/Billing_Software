@@ -885,6 +885,12 @@ class AppLocalizationsMr extends AppLocalizations {
   String get settingsLanguage => 'भाषा';
 
   @override
+  String get settingsStartPage => 'सुरुवातीचे पान';
+
+  @override
+  String get settingsStartPageHint => 'अ‍ॅप उघडल्यावर दिसणारे पान';
+
+  @override
   String get settingsConfirmSettle => 'बिल पूर्ण करण्यापूर्वी विचारा';
 
   @override

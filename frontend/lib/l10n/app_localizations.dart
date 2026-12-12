@@ -1634,6 +1634,18 @@ abstract class AppLocalizations {
   /// **'Language'**
   String get settingsLanguage;
 
+  /// No description provided for @settingsStartPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Start page'**
+  String get settingsStartPage;
+
+  /// No description provided for @settingsStartPageHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The page the app opens on'**
+  String get settingsStartPageHint;
+
   /// No description provided for @settingsConfirmSettle.
   ///
   /// In en, this message translates to:

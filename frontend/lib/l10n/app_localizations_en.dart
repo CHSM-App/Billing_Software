@@ -891,6 +891,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsLanguage => 'Language';
 
   @override
+  String get settingsStartPage => 'Start page';
+
+  @override
+  String get settingsStartPageHint => 'The page the app opens on';
+
+  @override
   String get settingsConfirmSettle => 'Confirm before settling';
 
   @override

@@ -290,6 +290,8 @@
   "settingsPrivacyPolicy": "गोपनीयता धोरण",
   "settingsPrivacyPolicySubtitle": "आम्ही तुमचा डेटा कसा हाताळतो",
   "settingsLanguage": "भाषा",
+  "settingsStartPage": "सुरुवातीचे पान",
+  "settingsStartPageHint": "अ‍ॅप उघडल्यावर दिसणारे पान",
   "settingsConfirmSettle": "बिल पूर्ण करण्यापूर्वी विचारा",
   "settingsConfirmSettleSubtitle": "पैसे घेण्यापूर्वी एकदा खात्री करा",
   "settingsBillDiscount": "संपूर्ण बिलावर सूट",
