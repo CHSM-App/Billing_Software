@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 
-/// Builds a single-sheet .xlsx workbook.
+/// Builds a single-sheet .xlsx workbook. See [buildXlsxBook] for several.
 ///
 /// An .xlsx is a zip of a few XML parts, so this writes them directly rather
 /// than pulling in the `excel` package (which pins archive 3 and clashes with
@@ -15,7 +15,34 @@ Uint8List buildXlsx({
   required String sheetName,
   required List<List<Object?>> rows,
   List<double>? colWidths,
-}) {
+}) =>
+    buildXlsxBook([XlsxSheet(sheetName, rows, colWidths: colWidths)]);
+
+/// One sheet of a workbook — same cell rules as [buildXlsx].
+class XlsxSheet {
+  const XlsxSheet(this.name, this.rows, {this.colWidths});
+  final String name;
+  final List<List<Object?>> rows;
+  final List<double>? colWidths;
+}
+
+/// Builds an .xlsx with one sheet per [sheets] entry, in order.
+Uint8List buildXlsxBook(List<XlsxSheet> sheets) {
+  final archive = Archive()
+    ..add(ArchiveFile.string('[Content_Types].xml', _contentTypes(sheets.length)))
+    ..add(ArchiveFile.string('_rels/.rels', _rootRels))
+    ..add(ArchiveFile.string('xl/workbook.xml', _workbook(sheets)))
+    ..add(ArchiveFile.string(
+        'xl/_rels/workbook.xml.rels', _workbookRels(sheets.length)))
+    ..add(ArchiveFile.string('xl/styles.xml', _styles));
+  for (var i = 0; i < sheets.length; i++) {
+    archive.add(ArchiveFile.string('xl/worksheets/sheet${i + 1}.xml',
+        _sheetXml(sheets[i].rows, sheets[i].colWidths)));
+  }
+  return ZipEncoder().encodeBytes(archive);
+}
+
+String _sheetXml(List<List<Object?>> rows, List<double>? colWidths) {
   final sheet = StringBuffer()
     ..write('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>')
     ..write('<worksheet xmlns="$_ns">')
@@ -51,15 +78,7 @@ Uint8List buildXlsx({
     sheet.write('</row>');
   }
   sheet.write('</sheetData></worksheet>');
-
-  final archive = Archive()
-    ..add(ArchiveFile.string('[Content_Types].xml', _contentTypes))
-    ..add(ArchiveFile.string('_rels/.rels', _rootRels))
-    ..add(ArchiveFile.string('xl/workbook.xml', _workbook(_sheetName(sheetName))))
-    ..add(ArchiveFile.string('xl/_rels/workbook.xml.rels', _workbookRels))
-    ..add(ArchiveFile.string('xl/styles.xml', _styles))
-    ..add(ArchiveFile.string('xl/worksheets/sheet1.xml', sheet.toString()));
-  return ZipEncoder().encodeBytes(archive);
+  return sheet.toString();
 }
 
 /// 0 → A, 25 → Z, 26 → AA.
@@ -93,12 +112,16 @@ const _ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const _rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const _pkgRel = 'http://schemas.openxmlformats.org/package/2006/relationships';
 
-const _contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+String _contentTypes(int sheets) =>
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
     '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
     '<Default Extension="xml" ContentType="application/xml"/>'
     '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-    '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+    '${[
+      for (var i = 1; i <= sheets; i++)
+        '<Override PartName="/xl/worksheets/sheet$i.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+    ].join()}'
     '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
     '</Types>';
 
@@ -107,16 +130,24 @@ const _rootRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     '<Relationship Id="rId1" Type="$_rel/officeDocument" Target="xl/workbook.xml"/>'
     '</Relationships>';
 
-String _workbook(String sheetName) =>
+String _workbook(List<XlsxSheet> sheets) =>
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-    '<workbook xmlns="$_ns" xmlns:r="$_rel">'
-    '<sheets><sheet name="$sheetName" sheetId="1" r:id="rId1"/></sheets>'
-    '</workbook>';
+    '<workbook xmlns="$_ns" xmlns:r="$_rel"><sheets>'
+    '${[
+      for (var i = 1; i <= sheets.length; i++)
+        '<sheet name="${_sheetName(sheets[i - 1].name)}" sheetId="$i" r:id="rId$i"/>'
+    ].join()}'
+    '</sheets></workbook>';
 
-const _workbookRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+// Sheets are rId1..n; styles come after them.
+String _workbookRels(int sheets) =>
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     '<Relationships xmlns="$_pkgRel">'
-    '<Relationship Id="rId1" Type="$_rel/worksheet" Target="worksheets/sheet1.xml"/>'
-    '<Relationship Id="rId2" Type="$_rel/styles" Target="styles.xml"/>'
+    '${[
+      for (var i = 1; i <= sheets; i++)
+        '<Relationship Id="rId$i" Type="$_rel/worksheet" Target="worksheets/sheet$i.xml"/>'
+    ].join()}'
+    '<Relationship Id="rId${sheets + 1}" Type="$_rel/styles" Target="styles.xml"/>'
     '</Relationships>';
 
 // Cell styles: 0 = default, 1 = bold (header), 2 = #,##0.00 (built-in fmt 4).

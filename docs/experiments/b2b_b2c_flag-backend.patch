@@ -1,0 +1,192 @@
+diff --git a/backend/src/migrations/086_bill_supply_type.sql b/backend/src/migrations/086_bill_supply_type.sql
+new file mode 100644
+index 000000000..ac77f00aa
+--- /dev/null
++++ b/backend/src/migrations/086_bill_supply_type.sql
+@@ -0,0 +1,11 @@
++-- =============================================================================
++-- Migration 086: bills.supply_type — B2B / B2C flag
++--
++-- Set on the billing screen: 'B2B' (sale to a registered buyer) or 'B2C'.
++-- NULL = not flagged: every existing bill and every bill from an older app.
++-- GST reports can fall back to "customer_gstin present = B2B" for those.
++-- =============================================================================
++
++IF COL_LENGTH('bills', 'supply_type') IS NULL
++    ALTER TABLE bills ADD supply_type NVARCHAR(3) NULL
++GO
+diff --git a/backend/src/migrations/086_bill_supply_type_rollback.sql b/backend/src/migrations/086_bill_supply_type_rollback.sql
+new file mode 100644
+index 000000000..66f75eb9a
+--- /dev/null
++++ b/backend/src/migrations/086_bill_supply_type_rollback.sql
+@@ -0,0 +1,4 @@
++-- Drops what migration 086 added. Roll the code back too.
++IF COL_LENGTH('bills', 'supply_type') IS NOT NULL
++    ALTER TABLE bills DROP COLUMN supply_type
++GO
+diff --git a/backend/src/routes/bills.js b/backend/src/routes/bills.js
+index c8a9222a7..738df5fbc 100644
+--- a/backend/src/routes/bills.js
++++ b/backend/src/routes/bills.js
+@@ -210,6 +210,13 @@ function customerText(v, max, upper = false) {
+   return t ? (upper ? t.toUpperCase() : t).slice(0, max) : null;
+ }
+ 
++// B2B / B2C flag (migration 086). Anything else is stored as NULL ("not
++// flagged") rather than refused, for the same reason as above.
++function supplyType(v) {
++  const t = typeof v === 'string' ? v.trim().toUpperCase() : '';
++  return t === 'B2B' || t === 'B2C' ? t : null;
++}
++
+ // Re-derive a bill's round_off from its (already persisted) total & discount so
+ // the final payable stays reconciled after a totals-changing edit. When rounding
+ // is disabled for the business it is forced to 0. ROUND(x, 0) in SQL Server is
+@@ -756,7 +763,7 @@ async function fetchBill(billId, businessId) {
+              b.subtotal, b.tax_amount, b.discount_amount, b.charges_amount, b.additional_charges,
+              b.warranty_extra_data,
+              b.total, b.round_off, b.payment_mode, b.status, b.price_list_id,
+-             b.printed_at,
++             b.printed_at, b.supply_type,
+              b.payment_status, b.settled_at, b.settled_payment_mode, b.credit_amount,
+              b.credit_collected,
+              b.created_by_user_id, b.created_at, b.finalized_at, b.receipt_token,
+@@ -813,7 +820,7 @@ async function fetchBill(billId, businessId) {
+ 
+ // POST /api/bills
+ router.post('/', requireAuth, async (req, res) => {
+-  const { items, table_id, customer_name, customer_phone, customer_address, customer_gstin, payment_mode, status, client_bill_id, discount_amount, bill_number, round_off, additional_charges, payments, finalized_at, warranty_extra_data, quotation_id } = req.body;
++  const { items, table_id, customer_name, customer_phone, customer_address, customer_gstin, supply_type, payment_mode, status, client_bill_id, discount_amount, bill_number, round_off, additional_charges, payments, finalized_at, warranty_extra_data, quotation_id } = req.body;
+ 
+   if (!items || !Array.isArray(items) || items.length === 0) {
+     return res.status(400).json({ error: 'items array is required and must not be empty' });
+@@ -1106,6 +1113,7 @@ router.post('/', requireAuth, async (req, res) => {
+         .input('customer_phone',  sql.NVarChar(20),     customer_phone || null)
+         .input('customer_address', sql.NVarChar(500),   customerText(customer_address, 500))
+         .input('customer_gstin',  sql.NVarChar(15),     customerText(customer_gstin, 15, true))
++        .input('supply_type',     sql.NVarChar(3),      supplyType(supply_type))
+         .input('subtotal',        sql.Decimal(10, 2),   subtotal)
+         .input('tax_amount',      sql.Decimal(10, 2),   taxAmount)
+         .input('discount_amount', sql.Decimal(10, 2),   discountAmount)
+@@ -1129,7 +1137,7 @@ router.post('/', requireAuth, async (req, res) => {
+         // client time is both dates. A draft gets finalized_at on finalize.
+         .query(`
+           INSERT INTO bills (business_id, bill_number, table_id, customer_name, customer_phone,
+-                             customer_address, customer_gstin,
++                             customer_address, customer_gstin, supply_type,
+                              subtotal, tax_amount, discount_amount, charges_amount, additional_charges,
+                              warranty_extra_data,
+                              total, round_off, payment_mode, payment_status, credit_amount, status,
+@@ -1137,7 +1145,7 @@ router.post('/', requireAuth, async (req, res) => {
+                              created_at, finalized_at, finalized_by_user_id)
+           OUTPUT INSERTED.id
+           VALUES (@business_id, @bill_number, @table_id, @customer_name, @customer_phone,
+-                  @customer_address, @customer_gstin,
++                  @customer_address, @customer_gstin, @supply_type,
+                   @subtotal, @tax_amount, @discount_amount, @charges_amount, @additional_charges,
+                   @warranty_extra_data,
+                   @total, @round_off, @payment_mode, @payment_status, @credit_amount, @status,
+@@ -1415,7 +1423,7 @@ router.get('/drafts', requireAuth, async (req, res) => {
+                b.subtotal, b.tax_amount, b.discount_amount, b.charges_amount, b.additional_charges,
+              b.warranty_extra_data,
+                b.total, b.round_off, b.payment_mode, b.status, b.price_list_id,
+-               b.printed_at,
++               b.printed_at, b.supply_type,
+                b.created_by_user_id, b.created_at, b.receipt_token,
+                -- See the single-bill query above: an accepted online order
+                -- carries its advance and UPI reference here, which is what the
+@@ -2225,7 +2233,7 @@ router.put('/:id/add-items', requireAuth, async (req, res) => {
+ 
+ // PUT /api/bills/:id/update-items — replace all items on a draft bill
+ router.put('/:id/update-items', requireAuth, async (req, res) => {
+-  const { items, customer_name, customer_phone, customer_address, customer_gstin, discount_amount, additional_charges } = req.body;
++  const { items, customer_name, customer_phone, customer_address, customer_gstin, supply_type, discount_amount, additional_charges } = req.body;
+ 
+   if (!items || !Array.isArray(items) || items.length === 0) {
+     return res.status(400).json({ error: 'items array is required' });
+@@ -2238,6 +2246,7 @@ router.put('/:id/update-items', requireAuth, async (req, res) => {
+   const setCustomerPhone = Object.prototype.hasOwnProperty.call(req.body, 'customer_phone');
+   const setCustomerAddress = Object.prototype.hasOwnProperty.call(req.body, 'customer_address');
+   const setCustomerGstin = Object.prototype.hasOwnProperty.call(req.body, 'customer_gstin');
++  const setSupplyType = Object.prototype.hasOwnProperty.call(req.body, 'supply_type');
+   let setDiscount = Object.prototype.hasOwnProperty.call(req.body, 'discount_amount');
+   // additional_charges: sending the key replaces the whole list (an empty array
+   // clears it); omitting it keeps whatever the draft already carries.
+@@ -2489,6 +2498,10 @@ router.put('/:id/update-items', requireAuth, async (req, res) => {
+         totalsReq.input('customer_gstin', sql.NVarChar(15), customerText(customer_gstin, 15, true));
+         extraSets.push('customer_gstin = @customer_gstin');
+       }
++      if (setSupplyType) {
++        totalsReq.input('supply_type', sql.NVarChar(3), supplyType(supply_type));
++        extraSets.push('supply_type = @supply_type');
++      }
+       if (setDiscount) {
+         const discountAmount = Math.max(parseFloat(discount_amount) || 0, 0);
+         totalsReq.input('discount_amount', sql.Decimal(10, 2), discountAmount);
+diff --git a/backend/src/schema.sql b/backend/src/schema.sql
+index 88229523f..07957805c 100644
+--- a/backend/src/schema.sql
++++ b/backend/src/schema.sql
+@@ -263,6 +263,7 @@ CREATE TABLE bills (
+     -- Pay after print (migration 085): when an unpaid draft was printed for the
+     -- table. NULL = not printed, or edited since.
+     printed_at          DATETIME2        NULL,
++    supply_type         NVARCHAR(3)      NULL,     -- 'B2B' / 'B2C', NULL = not flagged (migration 086)
+     price_list_id       UNIQUEIDENTIFIER NULL,     -- list the bill was priced with (migration 059); no FK
+     client_bill_id      NVARCHAR(36)     NULL,     -- idempotency key from Flutter offline queue (UUID v4)
+     created_at          DATETIME2        NOT NULL DEFAULT GETUTCDATE(),
+diff --git a/backend/tests/routes/backcompat.test.js b/backend/tests/routes/backcompat.test.js
+index 407a0dd35..3f8c6a822 100644
+--- a/backend/tests/routes/backcompat.test.js
++++ b/backend/tests/routes/backcompat.test.js
+@@ -134,6 +134,7 @@ describe('POST /api/bills from an older app', () => {
+     expect(bill.warranty_extra_data).toBeNull();
+     expect(bill.customer_address).toBeNull();
+     expect(bill.customer_gstin).toBeNull();
++    expect(bill.supply_type).toBeNull();
+     expect(tx.find(/UPDATE quotations/)).toBeUndefined();
+     expect(mockTransaction.commit).toHaveBeenCalled();
+   });
+diff --git a/backend/tests/routes/bills.test.js b/backend/tests/routes/bills.test.js
+index 5edf173a5..78c1040f7 100644
+--- a/backend/tests/routes/bills.test.js
++++ b/backend/tests/routes/bills.test.js
+@@ -1588,6 +1588,37 @@ describe('order-card line overrides', () => {
+       expect(tx.sql(/customer_address = @customer_address/)).toMatch(/customer_gstin = @customer_gstin/);
+     });
+   });
++
++  // Migration 086: B2B / B2C flag.
++  describe('supply_type', () => {
++    const update = (body) => request(app)
++      .put(`/api/bills/${BILL_ID}/update-items`)
++      .set(authHeader({ role: 'cashier' }))
++      .send({ items: [{ item_id: ITEM_ID, quantity: 2 }], ...body });
++
++    test('POST stores B2B / B2C upper-cased, anything else as NULL', async () => {
++      let tx = routeTx();
++      expect((await post('cashier', {}, { supply_type: ' b2b ' })).status).toBe(201);
++      expect(tx.bill().supply_type).toBe('B2B');
++      tx = routeTx();
++      expect((await post('cashier', {}, { supply_type: 'export' })).status).toBe(201);
++      expect(tx.bill().supply_type).toBeNull();
++    });
++
++    test('an older app that never sends it stores NULL', async () => {
++      const tx = routeTx();
++      await post('cashier', {});
++      expect(tx.bill().supply_type).toBeNull();
++    });
++
++    test('update-items sets it only when the key is sent', async () => {
++      const tx = routeTx();
++      await update({});
++      expect(tx.sql(/supply_type = @supply_type/)).toBeUndefined();
++      await update({ supply_type: 'B2C' });
++      expect(tx.sql(/supply_type = @supply_type/)).toBeDefined();
++    });
++  });
+ });
+ 
+ // ------------------------------------------------------------------

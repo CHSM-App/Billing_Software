@@ -153,6 +153,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // customer section is open; opens on tap or when a draft / picked customer
   // already has them.
   bool _showMoreCustomerFields = false;
+  // 'B2B' / 'B2C' — temporary toggle, see docs/experiments/b2b_b2c_flag.md.
+  String _supplyType = 'B2C';
   // Rows for the ad-hoc "extra details" section under the customer fields —
   // e.g. a tyre's vehicle KM reading, available on every bill. Pre-filled
   // with the shop's default labels (Billing Setup) once per sale.
@@ -576,6 +578,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           }
           _customerAddressController.text = bill.customerAddress ?? '';
           _customerGstinController.text = bill.customerGstin ?? '';
+          _supplyType = bill.supplyType ?? 'B2C';
           if (_customerAddress != null || _customerGstin != null) {
             _showCustomerFields = true;
             _showMoreCustomerFields = true;
@@ -2345,6 +2348,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         customerPhone: customerPhone,
         customerAddress: customerAddress,
         customerGstin: customerGstin,
+        supplyType: _supplyType,
         discountAmount: discountAmount,
         additionalCharges: additionalCharges,
         priceListId: priceListId,
@@ -2360,6 +2364,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       if (customerPhone != null) 'customer_phone': customerPhone,
       if (customerAddress != null) 'customer_address': customerAddress,
       if (customerGstin != null) 'customer_gstin': customerGstin,
+      'supply_type': _supplyType,
       if (discountAmount > 0) 'discount_amount': discountAmount,
       if (additionalCharges.isNotEmpty)
         'additional_charges': additionalCharges,
@@ -3060,6 +3065,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void _clearCustomerExtras() {
     _customerAddressController.clear();
     _customerGstinController.clear();
+    _supplyType = 'B2C';
     _showMoreCustomerFields = false;
     final newLabels = adHocWarrantyLabels(_warrantyRows);
     if (newLabels.isNotEmpty) rememberWarrantyLabels(newLabels);
@@ -3244,10 +3250,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         controller: _customerGstinController,
                         maxLength: 15,
                         inputFormatters: const [UpperCaseTextFormatter()],
-                        errorText: v.text.trim().isEmpty ||
-                                _gstinRe.hasMatch(v.text.trim())
-                            ? null
-                            : l10n.billingCustomerGstinInvalid,
+                        errorText: v.text.trim().isEmpty
+                            ? (_supplyType == 'B2B'
+                                ? 'GSTIN needed for a B2B bill'
+                                : null)
+                            : _gstinRe.hasMatch(v.text.trim())
+                                ? null
+                                : l10n.billingCustomerGstinInvalid,
                         prefixIcon: const Icon(Icons.receipt_long_outlined,
                             size: 16, color: AppColors.textSecondary),
                       ),
@@ -3628,6 +3637,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           customerPhone: _customerPhoneController.text.trim().nullIfEmpty,
           customerAddress: _customerAddress,
           customerGstin: _customerGstin,
+          supplyType: _supplyType,
           discountAmount:
               double.tryParse(_discountAmtController.text.trim()) ?? 0.0,
           additionalCharges: additionalCharges,
@@ -3649,6 +3659,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             'customer_phone': _customerPhoneController.text.trim(),
           if (_customerAddress != null) 'customer_address': _customerAddress,
           if (_customerGstin != null) 'customer_gstin': _customerGstin,
+          'supply_type': _supplyType,
           'payment_mode': _draftMode,
           'status': 'draft',
           'price_list_id': _priceListId,
@@ -5384,6 +5395,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                       ),
                             ),
                           ),
+                          // Temporary (docs/experiments/b2b_b2c_flag.md).
+                          // B2B opens the fields so the GSTIN can be typed.
+                          SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(value: 'B2C', label: Text('B2C')),
+                              ButtonSegment(value: 'B2B', label: Text('B2B')),
+                            ],
+                            selected: {_supplyType},
+                            showSelectedIcon: false,
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onSelectionChanged: (s) => setLocal(() {
+                              _supplyType = s.first;
+                              if (_supplyType == 'B2B') {
+                                _showCustomerFields = true;
+                                _showMoreCustomerFields = true;
+                              }
+                            }),
+                          ),
+                          const SizedBox(width: AppSpacing.space8),
                           AnimatedRotation(
                             turns: _showCustomerFields ? 0.5 : 0,
                             duration: const Duration(milliseconds: 200),

@@ -134,6 +134,7 @@ describe('POST /api/bills from an older app', () => {
     expect(bill.warranty_extra_data).toBeNull();
     expect(bill.customer_address).toBeNull();
     expect(bill.customer_gstin).toBeNull();
+    expect(bill.supply_type).toBeNull();
     expect(tx.find(/UPDATE quotations/)).toBeUndefined();
     expect(mockTransaction.commit).toHaveBeenCalled();
   });

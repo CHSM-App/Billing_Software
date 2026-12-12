@@ -1211,6 +1211,7 @@ Future<Map<String, dynamic>> updateBillItems(
   String? customerPhone,
   String? customerAddress,
   String? customerGstin,
+  String? supplyType,
   double? discountAmount,
   /// Replaces the draft's additional charges when non-null (an empty list
   /// clears them); null leaves whatever the draft already carries.
@@ -1227,6 +1228,7 @@ Future<Map<String, dynamic>> updateBillItems(
       if (customerPhone != null) 'customer_phone': customerPhone,
       if (customerAddress != null) 'customer_address': customerAddress,
       if (customerGstin != null) 'customer_gstin': customerGstin,
+      if (supplyType != null) 'supply_type': supplyType,
       if (discountAmount != null) 'discount_amount': discountAmount,
       if (additionalCharges != null) 'additional_charges': additionalCharges,
       if (!identical(priceListId, _keepPriceList)) 'price_list_id': priceListId,
@@ -1322,6 +1324,15 @@ Future<Map<String, dynamic>> getGstr3bReport(
     {required String from, required String to}) async {
   final uri = Uri.parse('$baseUrl/reports/gstr3b')
       .replace(queryParameters: {'from': from, 'to': to});
+  return Map<String, dynamic>.from(_parse(await _authGet(uri)) as Map);
+}
+
+/// The month's GST reports pack — b2b, b2cs, cdnr, hsn(b2b/b2c), docs,
+/// GSTR-3B detailed, reconciliation, issues and the GSTR-1 portal JSON.
+/// [month] is YYYY-MM.
+Future<Map<String, dynamic>> getGstPack(String month) async {
+  final uri = Uri.parse('$baseUrl/reports/gst-pack')
+      .replace(queryParameters: {'month': month});
   return Map<String, dynamic>.from(_parse(await _authGet(uri)) as Map);
 }
 

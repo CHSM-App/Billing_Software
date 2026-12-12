@@ -263,6 +263,7 @@ CREATE TABLE bills (
     -- Pay after print (migration 085): when an unpaid draft was printed for the
     -- table. NULL = not printed, or edited since.
     printed_at          DATETIME2        NULL,
+    supply_type         NVARCHAR(3)      NULL,     -- 'B2B' / 'B2C', NULL = not flagged (migration 086)
     price_list_id       UNIQUEIDENTIFIER NULL,     -- list the bill was priced with (migration 059); no FK
     client_bill_id      NVARCHAR(36)     NULL,     -- idempotency key from Flutter offline queue (UUID v4)
     created_at          DATETIME2        NOT NULL DEFAULT GETUTCDATE(),

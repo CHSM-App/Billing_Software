@@ -210,6 +210,13 @@ function customerText(v, max, upper = false) {
   return t ? (upper ? t.toUpperCase() : t).slice(0, max) : null;
 }
 
+// B2B / B2C flag (migration 086). Anything else is stored as NULL ("not
+// flagged") rather than refused, for the same reason as above.
+function supplyType(v) {
+  const t = typeof v === 'string' ? v.trim().toUpperCase() : '';
+  return t === 'B2B' || t === 'B2C' ? t : null;
+}
+
 // Re-derive a bill's round_off from its (already persisted) total & discount so
 // the final payable stays reconciled after a totals-changing edit. When rounding
 // is disabled for the business it is forced to 0. ROUND(x, 0) in SQL Server is
@@ -756,7 +763,7 @@ async function fetchBill(billId, businessId) {
              b.subtotal, b.tax_amount, b.discount_amount, b.charges_amount, b.additional_charges,
              b.warranty_extra_data,
              b.total, b.round_off, b.payment_mode, b.status, b.price_list_id,
-             b.printed_at,
+             b.printed_at, b.supply_type,
              b.payment_status, b.settled_at, b.settled_payment_mode, b.credit_amount,
              b.credit_collected,
              b.created_by_user_id, b.created_at, b.finalized_at, b.receipt_token,
@@ -813,7 +820,7 @@ async function fetchBill(billId, businessId) {
 
 // POST /api/bills
 router.post('/', requireAuth, async (req, res) => {
-  const { items, table_id, customer_name, customer_phone, customer_address, customer_gstin, payment_mode, status, client_bill_id, discount_amount, bill_number, round_off, additional_charges, payments, finalized_at, warranty_extra_data, quotation_id } = req.body;
+  const { items, table_id, customer_name, customer_phone, customer_address, customer_gstin, supply_type, payment_mode, status, client_bill_id, discount_amount, bill_number, round_off, additional_charges, payments, finalized_at, warranty_extra_data, quotation_id } = req.body;
 
   if (!items || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'items array is required and must not be empty' });
@@ -1106,6 +1113,7 @@ router.post('/', requireAuth, async (req, res) => {
         .input('customer_phone',  sql.NVarChar(20),     customer_phone || null)
         .input('customer_address', sql.NVarChar(500),   customerText(customer_address, 500))
         .input('customer_gstin',  sql.NVarChar(15),     customerText(customer_gstin, 15, true))
+        .input('supply_type',     sql.NVarChar(3),      supplyType(supply_type))
         .input('subtotal',        sql.Decimal(10, 2),   subtotal)
         .input('tax_amount',      sql.Decimal(10, 2),   taxAmount)
         .input('discount_amount', sql.Decimal(10, 2),   discountAmount)
@@ -1129,7 +1137,7 @@ router.post('/', requireAuth, async (req, res) => {
         // client time is both dates. A draft gets finalized_at on finalize.
         .query(`
           INSERT INTO bills (business_id, bill_number, table_id, customer_name, customer_phone,
-                             customer_address, customer_gstin,
+                             customer_address, customer_gstin, supply_type,
                              subtotal, tax_amount, discount_amount, charges_amount, additional_charges,
                              warranty_extra_data,
                              total, round_off, payment_mode, payment_status, credit_amount, status,
@@ -1137,7 +1145,7 @@ router.post('/', requireAuth, async (req, res) => {
                              created_at, finalized_at, finalized_by_user_id)
           OUTPUT INSERTED.id
           VALUES (@business_id, @bill_number, @table_id, @customer_name, @customer_phone,
-                  @customer_address, @customer_gstin,
+                  @customer_address, @customer_gstin, @supply_type,
                   @subtotal, @tax_amount, @discount_amount, @charges_amount, @additional_charges,
                   @warranty_extra_data,
                   @total, @round_off, @payment_mode, @payment_status, @credit_amount, @status,
@@ -1415,7 +1423,7 @@ router.get('/drafts', requireAuth, async (req, res) => {
                b.subtotal, b.tax_amount, b.discount_amount, b.charges_amount, b.additional_charges,
              b.warranty_extra_data,
                b.total, b.round_off, b.payment_mode, b.status, b.price_list_id,
-               b.printed_at,
+               b.printed_at, b.supply_type,
                b.created_by_user_id, b.created_at, b.receipt_token,
                -- See the single-bill query above: an accepted online order
                -- carries its advance and UPI reference here, which is what the
@@ -2225,7 +2233,7 @@ router.put('/:id/add-items', requireAuth, async (req, res) => {
 
 // PUT /api/bills/:id/update-items — replace all items on a draft bill
 router.put('/:id/update-items', requireAuth, async (req, res) => {
-  const { items, customer_name, customer_phone, customer_address, customer_gstin, discount_amount, additional_charges } = req.body;
+  const { items, customer_name, customer_phone, customer_address, customer_gstin, supply_type, discount_amount, additional_charges } = req.body;
 
   if (!items || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'items array is required' });
@@ -2238,6 +2246,7 @@ router.put('/:id/update-items', requireAuth, async (req, res) => {
   const setCustomerPhone = Object.prototype.hasOwnProperty.call(req.body, 'customer_phone');
   const setCustomerAddress = Object.prototype.hasOwnProperty.call(req.body, 'customer_address');
   const setCustomerGstin = Object.prototype.hasOwnProperty.call(req.body, 'customer_gstin');
+  const setSupplyType = Object.prototype.hasOwnProperty.call(req.body, 'supply_type');
   let setDiscount = Object.prototype.hasOwnProperty.call(req.body, 'discount_amount');
   // additional_charges: sending the key replaces the whole list (an empty array
   // clears it); omitting it keeps whatever the draft already carries.
@@ -2488,6 +2497,10 @@ router.put('/:id/update-items', requireAuth, async (req, res) => {
       if (setCustomerGstin) {
         totalsReq.input('customer_gstin', sql.NVarChar(15), customerText(customer_gstin, 15, true));
         extraSets.push('customer_gstin = @customer_gstin');
+      }
+      if (setSupplyType) {
+        totalsReq.input('supply_type', sql.NVarChar(3), supplyType(supply_type));
+        extraSets.push('supply_type = @supply_type');
       }
       if (setDiscount) {
         const discountAmount = Math.max(parseFloat(discount_amount) || 0, 0);

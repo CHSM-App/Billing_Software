@@ -5,6 +5,7 @@ import '../providers.dart';
 import '../theme/app_theme.dart';
 import '../widgets/report_page.dart';
 import '../widgets/shell_app_bar.dart';
+import 'gst_pack_screen.dart';
 import 'gstr1_screen.dart';
 import 'gstr2_screen.dart';
 import 'gstr3b_screen.dart';
@@ -129,6 +130,8 @@ class ReportsHubScreen extends ConsumerWidget {
             Icons.shopping_bag_outlined, const Color(0xFF0891B2), () => const Gstr2Screen()),
         _screen('GSTR-3B', 'Monthly summary — tax payable after credit',
             Icons.account_balance_outlined, const Color(0xFFEA580C), () => const Gstr3bScreen()),
+        _screen('GST reports pack', 'b2b, b2cs, HSN, docs, GSTR-3B detailed — Excel + JSON',
+            Icons.folder_zip_outlined, const Color(0xFF2563EB), () => const GstPackScreen()),
       ]),
     ];
 

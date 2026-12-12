@@ -1588,6 +1588,37 @@ describe('order-card line overrides', () => {
       expect(tx.sql(/customer_address = @customer_address/)).toMatch(/customer_gstin = @customer_gstin/);
     });
   });
+
+  // Migration 086: B2B / B2C flag.
+  describe('supply_type', () => {
+    const update = (body) => request(app)
+      .put(`/api/bills/${BILL_ID}/update-items`)
+      .set(authHeader({ role: 'cashier' }))
+      .send({ items: [{ item_id: ITEM_ID, quantity: 2 }], ...body });
+
+    test('POST stores B2B / B2C upper-cased, anything else as NULL', async () => {
+      let tx = routeTx();
+      expect((await post('cashier', {}, { supply_type: ' b2b ' })).status).toBe(201);
+      expect(tx.bill().supply_type).toBe('B2B');
+      tx = routeTx();
+      expect((await post('cashier', {}, { supply_type: 'export' })).status).toBe(201);
+      expect(tx.bill().supply_type).toBeNull();
+    });
+
+    test('an older app that never sends it stores NULL', async () => {
+      const tx = routeTx();
+      await post('cashier', {});
+      expect(tx.bill().supply_type).toBeNull();
+    });
+
+    test('update-items sets it only when the key is sent', async () => {
+      const tx = routeTx();
+      await update({});
+      expect(tx.sql(/supply_type = @supply_type/)).toBeUndefined();
+      await update({ supply_type: 'B2C' });
+      expect(tx.sql(/supply_type = @supply_type/)).toBeDefined();
+    });
+  });
 });
 
 // ------------------------------------------------------------------

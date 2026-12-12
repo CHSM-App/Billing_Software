@@ -3,6 +3,7 @@ const { pool, poolConnect, sql } = require('../db');
 const { requireAuth } = require('../auth');
 const logger = require('../logger');
 const { requireDateParam, todayUtc, dayRange, dateRange } = require('../dateUtils');
+const { buildPack } = require('../gstReports');
 
 const router = express.Router();
 
@@ -1491,6 +1492,119 @@ router.get('/gstr3b', requireAuth, ownerOnly, async (req, res) => {
   } catch (err) {
     logger.error({ err }, 'gstr3b report failed');
     return res.status(500).json({ error: 'Failed to generate GSTR-3B report' });
+  }
+});
+
+// Flat header+line rows → [{ ...header, lines: [...] }], keyed on `id`.
+function nest(rows, lineKeys) {
+  const m = new Map();
+  for (const r of rows) {
+    if (!m.has(r.id)) {
+      const head = { ...r, lines: [] };
+      for (const k of lineKeys) delete head[k];
+      m.set(r.id, head);
+    }
+    if (r.line_id) m.get(r.id).lines.push(Object.fromEntries(lineKeys.map((k) => [k, r[k]])));
+  }
+  return [...m.values()];
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/reports/gst-pack?month=YYYY-MM
+//
+// The month's GST reports in GST Offline Tool shape — b2b, b2cs, cdnr,
+// hsn(b2b), hsn(b2c), docs — plus a voucher-level GSTR-3B working,
+// cross-checks, data issues and the GSTR-1 portal JSON. The rules live in
+// src/gstReports.js; this only reads the rows. /gstr1, /gstr2 and /gstr3b are
+// left as they were for older apps.
+// ---------------------------------------------------------------------------
+router.get('/gst-pack', requireAuth, ownerOnly, async (req, res) => {
+  const month = String(req.query.month || '');
+  const mm = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
+  if (!mm) return res.status(400).json({ error: 'month must be YYYY-MM' });
+  const fromStr = `${month}-01`;
+  const toStr = `${month}-${String(new Date(Date.UTC(+mm[1], +mm[2], 0)).getUTCDate()).padStart(2, '0')}`;
+
+  try {
+    await poolConnect;
+    const profile = (await pool.request()
+      .input('business_id', sql.UniqueIdentifier, req.user.business_id)
+      .query(`SELECT name, gst_number, state, gst_enabled, default_sac_code
+              FROM businesses WHERE id = @business_id`)).recordset[0] || {};
+    if (!profile.gst_enabled) return res.status(409).json({ error: 'GST is not enabled for this business' });
+
+    const { start: fromDt, end: toDt } = dateRange(fromStr, toStr);
+    const q = (text) => pool.request()
+      .input('business_id', sql.UniqueIdentifier, req.user.business_id)
+      .input('from_dt',     sql.DateTime2,        fromDt)
+      .input('to_dt',       sql.DateTime2,        toDt)
+      .input('from_date',   sql.Date,             fromStr)
+      .input('to_date',     sql.Date,             toStr)
+      .query(text);
+
+    const [billRows, voided, returnRows, vbRows] = await Promise.all([
+      // Issued invoices with their lines. Unit from the size, else the item.
+      q(`
+        SELECT b.id, b.bill_number, b.finalized_at, b.customer_name, b.customer_address,
+               b.customer_gstin, b.supply_type, b.subtotal, ISNULL(b.discount_amount, 0) AS discount_amount,
+               b.total, ISNULL(b.round_off, 0) AS round_off, ISNULL(b.charges_amount, 0) AS charges_amount,
+               bi.id AS line_id, bi.item_name, bi.hsn_code, COALESCE(v.unit, i.unit) AS unit,
+               bi.quantity, bi.unit_price, bi.line_total, bi.tax_rate
+        FROM bills b
+        LEFT JOIN bill_items bi    ON bi.bill_id = b.id
+        LEFT JOIN items i          ON i.id = bi.item_id
+        LEFT JOIN item_variants v  ON v.id = bi.variant_id
+        WHERE b.business_id = @business_id AND b.status = 'finalized'
+          AND b.finalized_at >= @from_dt AND b.finalized_at <= @to_dt
+        ORDER BY b.finalized_at, b.bill_number`),
+      // Cancelled invoices, for Table 13.
+      q(`
+        SELECT bill_number FROM bills
+        WHERE business_id = @business_id AND status = 'voided'
+          AND created_at >= @from_dt AND created_at <= @to_dt`),
+      // Credit notes, with the B2B/B2C facts of the bill each one corrects.
+      q(`
+        SELECT sr.id, sr.return_number, sr.returned_at, sr.total, b.bill_number,
+               b.customer_name, b.customer_address, b.customer_gstin, b.supply_type,
+               sri.id AS line_id, sri.item_name, sri.hsn_code, COALESCE(v.unit, i.unit) AS unit,
+               sri.quantity, sri.net_amount, sri.tax_amount, sri.tax_rate
+        FROM sales_returns sr
+        INNER JOIN bills b ON b.id = sr.bill_id AND b.business_id = sr.business_id
+        LEFT JOIN sales_return_items sri ON sri.return_id = sr.id
+        LEFT JOIN bill_items bi         ON bi.id = sri.bill_item_id
+        LEFT JOIN items i               ON i.id = bi.item_id
+        LEFT JOIN item_variants v       ON v.id = bi.variant_id
+        WHERE sr.business_id = @business_id
+          AND sr.returned_at >= @from_dt AND sr.returned_at <= @to_dt
+        ORDER BY sr.return_seq`),
+      // Purchases, every line (0% ones feed GSTR-3B table 5).
+      q(`
+        SELECT vb.id, vb.invoice_number, vb.invoice_date, vb.vendor_name, vb.vendor_gstin, vb.vendor_state,
+               vb.subtotal, ISNULL(vb.discount_amount, 0) AS discount_amount,
+               vb.cgst_amount, vb.sgst_amount, vb.igst_amount, vb.cess_amount,
+               vb.itc_eligible, vb.reverse_charge, vb.is_interstate,
+               vbi.id AS line_id, vbi.quantity, vbi.unit_price, vbi.line_total, vbi.tax_rate
+        FROM vendor_bills vb
+        LEFT JOIN vendor_bill_items vbi ON vbi.vendor_bill_id = vb.id
+        WHERE vb.business_id = @business_id
+          AND vb.invoice_date >= @from_date AND vb.invoice_date <= @to_date
+        ORDER BY vb.invoice_date, vb.invoice_number`),
+    ]);
+
+    return res.json(buildPack({
+      business: { name: profile.name, gstin: profile.gst_number, state: profile.state },
+      month,
+      defaultSac: profile.default_sac_code || '',
+      bills: nest(billRows.recordset,
+        ['line_id', 'item_name', 'hsn_code', 'unit', 'quantity', 'unit_price', 'line_total', 'tax_rate']),
+      voided: voided.recordset,
+      returns: nest(returnRows.recordset,
+        ['line_id', 'item_name', 'hsn_code', 'unit', 'quantity', 'net_amount', 'tax_amount', 'tax_rate']),
+      vendorBills: nest(vbRows.recordset, ['line_id', 'quantity', 'unit_price', 'line_total', 'tax_rate']),
+    }));
+  } catch (err) {
+    logger.error({ err }, 'GST pack error');
+    return res.status(500).json({ error: 'Failed to generate GST reports' });
   }
 });
 
