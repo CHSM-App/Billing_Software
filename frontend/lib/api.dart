@@ -8,8 +8,8 @@ import 'storage.dart';
 import 'models/models.dart' show ChargeSuggestion;
 import 'providers/connectivity_provider.dart';
 
-const String baseUrl = 'https://vittam.vengurlatech.com/api';
-// const String baseUrl = 'https://later-stocks-colorado-easter.trycloudflare.com/api';
+// const String baseUrl = 'https://vittam.vengurlatech.com/api';
+const String baseUrl = 'https://example-knock-jon-bryan.trycloudflare.com/api';
 
 const String _genericApiErrorMessage = 'Something went wrong';
 
