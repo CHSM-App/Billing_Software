@@ -22,8 +22,10 @@ import '../models/models.dart';
 import 'package:flutter_thermal_printer/flutter_thermal_printer.dart' as ftp
     show
         FlutterThermalPrinter,
+        AvailabilityState,
         BleCharacteristic,
         BleCharacteristicExtension,
+        BleDevice,
         BleDeviceExtension,
         CharacteristicProperty,
         QueueType,
@@ -49,6 +51,18 @@ import 'package:barcode/barcode.dart' show BarcodeQRCorrectionLevel;
 /// [network] is raw TCP (port 9100) over Wi-Fi or Ethernet; its address is
 /// "host:port".
 enum ConnectionType { ble, usb, classicBt, network }
+
+/// iOS print-speed test page methods (see [PrinterService.iosBenchPrint]).
+enum IosPrintMethod {
+  a('A · Current (baseline)'),
+  b('B · Plugin, reuse connection'),
+  c('C · BLE confirm each piece'),
+  d('D · BLE burst + checkpoint'),
+  e('E · BLE timed no-ack');
+
+  const IosPrintMethod(this.label);
+  final String label;
+}
 
 /// Monospace column widths for the ASCII receipt, sized to the paper width.
 /// The four item columns must sum to [cols] so rows fill the line and totals
@@ -1556,6 +1570,169 @@ class PrinterService {
     final printer = await getActivePrinter();
     if (printer == null) throw PrinterException('No printer configured');
     await _printBytes(printer, bytes, chunkSize: chunkSize, delayMs: delayMs);
+  }
+
+  // -------------------------------------------------------------------------
+  // iOS print-speed test page (experiment — the real bill path is untouched)
+  // -------------------------------------------------------------------------
+
+  /// A long receipt (~70 lines) for the speed test: [raster] renders it the way
+  /// bills print (GS v 0 image), otherwise plain ESC/POS text.
+  Future<List<int>> buildBenchPayload(
+      {required bool raster, int paperDots = 576}) async {
+    final cols = _profileForDots(paperDots).cols;
+    String row(String l, String r) =>
+        l + ' ' * (cols - l.length - r.length).clamp(1, cols) + r;
+    final lines = [
+      _centre('iOS PRINT SPEED TEST', cols),
+      _centre(DateTime.now().toString().substring(0, 19), cols),
+      '-' * cols,
+      for (var i = 1; i <= 60; i++)
+        row('${i.toString().padLeft(2, '0')} Test item number $i',
+            '${i * 10}.00'),
+      '-' * cols,
+      row('TOTAL', '18300.00'),
+      '-' * cols,
+      _centre('If you can read this line,', cols),
+      _centre('the whole receipt arrived.', cols),
+      _centre('*** END ***', cols),
+    ];
+    if (raster) {
+      return RasterLab.linesToReceiptRaster(lines, width: paperDots);
+    }
+    return [
+      for (final l in lines) ...[...l.codeUnits, 0x0A],
+      0x0A, 0x0A, 0x0A,
+    ];
+  }
+
+  /// Sends [bytes] (+ cut) with one of the test methods and returns a log line
+  /// with the timings. iOS only.
+  Future<String> iosBenchPrint(IosPrintMethod method, List<int> bytes,
+      {int burst = 16, int delayMs = 6}) async {
+    final printer = await getActivePrinter();
+    final id = printer?.address;
+    if (id == null) throw PrinterException('No printer configured');
+    final job = [...bytes, ..._feedAndCut];
+    final sw = Stopwatch()..start();
+    var connectMs = 0;
+    var info = '';
+    try {
+      switch (method) {
+        case IosPrintMethod.a:
+          await _printClassicBt(printer!, job);
+        case IosPrintMethod.b:
+          await _waitForIosBt();
+          if (!await PrintBluetoothThermal.connectionStatus) {
+            if (!await PrintBluetoothThermal.connect(macPrinterAddress: id)) {
+              throw PrinterException('Could not connect to printer');
+            }
+            // The plugin discovers the write characteristic after connect()
+            // returns; give it a moment on a fresh connection.
+            await Future.delayed(const Duration(milliseconds: 300));
+          }
+          connectMs = sw.elapsedMilliseconds;
+          if (!await PrintBluetoothThermal.writeBytes(List<int>.from(job))) {
+            throw PrinterException('Write failed');
+          }
+        case IosPrintMethod.c || IosPrintMethod.d || IosPrintMethod.e:
+          final (out, mtu) = await _benchBleConnect(id);
+          connectMs = sw.elapsedMilliseconds;
+          final chunk = (mtu - 3).clamp(20, 509);
+          final canNoAck = out.properties
+              .contains(ftp.CharacteristicProperty.writeWithoutResponse);
+          final canAck =
+              out.properties.contains(ftp.CharacteristicProperty.write);
+          info = ' · mtu $mtu · ${out.uuid.substring(0, 8)} · '
+              '${canAck ? 'write' : ''}${canNoAck ? '+noResp' : ''}';
+          await _benchBleSend(out, job, method, chunk,
+              canAck: canAck, canNoAck: canNoAck,
+              burst: burst, delayMs: delayMs);
+      }
+    } catch (e) {
+      if (e is PrinterException) rethrow;
+      throw PrinterException(e.toString());
+    }
+    final total = sw.elapsedMilliseconds;
+    final sendMs = total - connectMs;
+    final kbs = sendMs > 0 ? (job.length / 1024) / (sendMs / 1000) : 0;
+    return '${method.name.toUpperCase()} · ${job.length} B · '
+        'connect ${connectMs}ms · send ${sendMs}ms · total ${total}ms · '
+        '${kbs.toStringAsFixed(1)} KB/s$info';
+  }
+
+  /// universal_ble: connect (or reuse a live connection), find the printer's
+  /// write characteristic and the usable MTU. The peripheral UUID stored by
+  /// print_bluetooth_thermal is the same id universal_ble looks up on iOS.
+  Future<(ftp.BleCharacteristic, int)> _benchBleConnect(String id) async {
+    for (var i = 0; i < 10; i++) {
+      if (await ftp.UniversalBle.getBluetoothAvailabilityState() ==
+          ftp.AvailabilityState.poweredOn) {
+        break;
+      }
+      await Future.delayed(const Duration(milliseconds: 200));
+    }
+    final device = ftp.BleDevice(deviceId: id, name: null);
+    if (!await device.isConnected) {
+      await device.connect(timeout: const Duration(seconds: 10));
+    }
+    final services = await device.discoverServices();
+    final writable = [
+      for (final s in services)
+        for (final c in s.characteristics)
+          if (c.properties.contains(ftp.CharacteristicProperty.write) ||
+              c.properties
+                  .contains(ftp.CharacteristicProperty.writeWithoutResponse))
+            c,
+    ];
+    if (writable.isEmpty) {
+      throw PrinterException('Printer has no writable Bluetooth channel');
+    }
+    const known = ['49535343-8841', 'a76eb9e2', '0000ff02', '00002af1'];
+    final out = writable.firstWhere(
+        (c) => known.any((k) => c.uuid.toLowerCase().startsWith(k)),
+        orElse: () => writable.first);
+    return (out, await device.requestMtu(512));
+  }
+
+  /// C: every piece acked. D: [burst] no-ack pieces then an acked checkpoint.
+  /// E: every piece no-ack, [delayMs] apart. No-ack writes are never awaited:
+  /// on iOS universal_ble completes them only on peripheralIsReady, which may
+  /// never fire if the buffer never fills.
+  Future<void> _benchBleSend(ftp.BleCharacteristic out, List<int> job,
+      IosPrintMethod method, int chunk,
+      {required bool canAck,
+      required bool canNoAck,
+      required int burst,
+      required int delayMs}) async {
+    final pieces = [
+      for (var i = 0; i < job.length; i += chunk)
+        job.sublist(i, (i + chunk).clamp(0, job.length)),
+    ];
+    ftp.UniversalBle.queueType = ftp.QueueType.none;
+    try {
+      for (var i = 0; i < pieces.length; i++) {
+        final last = i == pieces.length - 1;
+        final ack = switch (method) {
+          IosPrintMethod.c => true,
+          IosPrintMethod.d => (i + 1) % burst.clamp(1, 1000) == 0 || last,
+          _ => false,
+        };
+        if ((ack && canAck) || !canNoAck) {
+          await out.write(pieces[i], withResponse: true);
+        } else {
+          out
+              .write(pieces[i], withResponse: false,
+                  timeout: const Duration(seconds: 30))
+              .ignore();
+          if (method == IosPrintMethod.e && delayMs > 0) {
+            await Future.delayed(Duration(milliseconds: delayMs));
+          }
+        }
+      }
+    } finally {
+      ftp.UniversalBle.queueType = ftp.QueueType.global;
+    }
   }
 
   Future<void> testPrint({int paperDots = 576}) async {

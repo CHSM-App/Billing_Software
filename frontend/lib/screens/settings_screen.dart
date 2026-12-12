@@ -34,6 +34,7 @@ import 'billing_setup_screen.dart';
 import 'business_profile_screen.dart';
 import 'marathi_print_test_screen.dart';
 import 'raster_lab_screen.dart';
+import 'ios_print_bench_screen.dart';
 import 'conflict_resolution_screen.dart';
 import 'customers_screen.dart';
 import 'history_screen.dart';
@@ -739,6 +740,22 @@ class _SettingsContentState extends State<_SettingsContent>
                               builder: (_) => const BarcodeScannerScreen()),
                         ),
                       ),
+                      // Temporary: compares Bluetooth send methods on iOS.
+                      if (isIOS) ...[
+                        const SizedBox(height: AppSpacing.space8),
+                        _buildNavCard(
+                          context,
+                          icon: Icons.speed,
+                          iconColor: AppColors.accent,
+                          title: 'iOS Print Speed Test',
+                          subtitle: 'Compare Bluetooth print methods',
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const IosPrintBenchScreen()),
+                          ),
+                        ),
+                      ],
                       // const SizedBox(height: AppSpacing.space8),
                       // _buildNavCard(
                       //   context,
