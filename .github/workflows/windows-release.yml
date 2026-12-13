@@ -47,6 +47,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # flutter-action's setup.sh unzips the SDK with `unzip`, which the
+      # windows-2022 image's Git Bash no longer ships ("unzip: command not found").
+      - name: Install unzip
+        run: choco install unzip -y --no-progress
+
       # cache: false on purpose. A cached build tree from an older runner image
       # carries a CMakeCache.txt that pins "Visual Studio 16 2019", which no
       # longer exists on windows-latest (VS 2022 only). Restoring it makes the
