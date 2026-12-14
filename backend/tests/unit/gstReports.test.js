@@ -102,6 +102,7 @@ describe('buildPack — GSTR-1', () => {
     expect(p.gstr1.hsn_b2b).toEqual([expect.objectContaining({ hsn: '3401', uqc: 'NOS-NUMBERS', taxable_value: 100, total_value: 118 })]);
     expect(p.gstr1.hsn_b2c).toEqual([expect.objectContaining({ hsn: '0401', uqc: 'LTR-LITRES', quantity: 3, rate: 0, taxable_value: 150 })]);
     expect(p.gstr3b.sections.find((s) => s.key === '3.1(c)').totals.taxable_value).toBe(150);
+    expect(p.gstr1.exemp.map((r) => r.nil)).toEqual([0, 0, 0, 150]);
     expect(p.issues.map((i) => i.type)).toContain('zero_value');
   });
 

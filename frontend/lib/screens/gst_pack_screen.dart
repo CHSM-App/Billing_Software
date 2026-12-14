@@ -79,6 +79,11 @@ const _cdnr = _Table('cdnr', [
   'taxable_value', 'cess',
 ], money: {'note_value', ..._tax});
 
+const _exemp = _Table('exemp', [
+  'Description', 'Nil Rated Supplies', 'Exempted(other than nil rated/non GST supply)',
+  'Non-GST Supplies',
+], ['description', 'nil', 'exempted', 'non_gst'], money: {'nil', 'exempted', 'non_gst'});
+
 const _hsnHeaders = [
   'HSN', 'Description', 'UQC', 'Total Quantity', 'Total Value', 'Rate',
   'Taxable Value', 'Integrated Tax Amount', 'Central Tax Amount',
@@ -196,6 +201,7 @@ class _GstPackScreenState extends State<GstPackScreen> {
         XlsxSheet('b2cs', _b2cs.sheetRows(_list(_g1['b2cs']))),
         XlsxSheet('b2cs summary', _b2csSummaryRows()),
         XlsxSheet('cdnr', _cdnr.sheetRows(_list(_g1['cdnr']))),
+        XlsxSheet('exemp', _exemp.sheetRows(_list(_g1['exemp']))),
         XlsxSheet('hsn(b2b)', _hsnB2b.sheetRows(_list(_g1['hsn_b2b']))),
         XlsxSheet('hsn(b2c)', _hsnB2c.sheetRows(_list(_g1['hsn_b2c']))),
         XlsxSheet('docs', _docs.sheetRows(_list(_g1['docs']))),
@@ -213,6 +219,7 @@ class _GstPackScreenState extends State<GstPackScreen> {
       'b2b_$_mmyyyy.xlsx': one('b2b'),
       'b2cs_$_mmyyyy.xlsx': buildXlsxBook([s['b2cs']!, s['b2cs summary']!]),
       'cdnr_$_mmyyyy.xlsx': one('cdnr'),
+      'exemp_$_mmyyyy.xlsx': one('exemp'),
       'hsn_b2b_$_mmyyyy.xlsx': one('hsn(b2b)'),
       'hsn_b2c_$_mmyyyy.xlsx': one('hsn(b2c)'),
       'docs_$_mmyyyy.xlsx': one('docs'),
@@ -329,6 +336,7 @@ class _GstPackScreenState extends State<GstPackScreen> {
       ('b2cs', _tablePage(_b2cs, g1['b2cs'], 'b2cs_$_mmyyyy.xlsx',
           extra: _summaryCard(Map<String, dynamic>.from(g1['b2cs_summary'] as Map)))),
       ('cdnr', _tablePage(_cdnr, g1['cdnr'], 'cdnr_$_mmyyyy.xlsx')),
+      ('exemp', _tablePage(_exemp, g1['exemp'], 'exemp_$_mmyyyy.xlsx')),
       ('hsn(b2b)', _tablePage(_hsnB2b, g1['hsn_b2b'], 'hsn_b2b_$_mmyyyy.xlsx')),
       ('hsn(b2c)', _tablePage(_hsnB2c, g1['hsn_b2c'], 'hsn_b2c_$_mmyyyy.xlsx')),
       ('docs', _tablePage(_docs, g1['docs'], 'docs_$_mmyyyy.xlsx')),

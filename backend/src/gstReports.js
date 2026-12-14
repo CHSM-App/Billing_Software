@@ -349,6 +349,14 @@ function buildPack(input) {
   };
   b2csSummary.total_tax = r2(b2csSummary.igst + b2csSummary.cgst + b2csSummary.sgst);
 
+  // GST Offline Tool "exemp" sheet. Only nil-rated (0%) sales are tracked;
+  // exempt and non-GST columns stay 0.
+  const exemp = [
+    { description: 'Inter-State supplies to registered persons', nil: r2(nilB2bInter), exempted: 0, non_gst: 0 },
+    { description: 'Intra-State supplies to registered persons', nil: r2(nilB2bIntra), exempted: 0, non_gst: 0 },
+    { description: 'Inter-State supplies to unregistered persons', nil: 0, exempted: 0, non_gst: 0 },
+    { description: 'Intra-State supplies to unregistered persons', nil: r2(nilB2cIntra), exempted: 0, non_gst: 0 },
+  ];
   const hsnB2b = buildHsn(hsnB2bLines);
   const hsnB2c = buildHsn(hsnB2cLines);
 
@@ -515,7 +523,7 @@ function buildPack(input) {
     business: { name: business.name || '', gstin: ownGstin, state: business.state || '', state_code: ownCode },
     period: month,
     gstr1: {
-      b2b: clean(b2b), b2cs: clean(b2cs), b2cs_summary: b2csSummary, cdnr: clean(cdnr),
+      b2b: clean(b2b), b2cs: clean(b2cs), b2cs_summary: b2csSummary, cdnr: clean(cdnr), exemp,
       hsn_b2b: hsnB2b, hsn_b2c: hsnB2c, docs,
     },
     gstr3b,
