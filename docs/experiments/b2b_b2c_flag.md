@@ -4,6 +4,13 @@ One user wants to mark each bill as B2B or B2C while billing, so GST reports
 can split b2b / b2cs later. The frontend is meant to be reverted afterwards.
 The backend part is additive and can stay.
 
+## Status
+**Frontend reverted on 2026-12-14** (backend kept, migration 086 stays).
+To turn it back on: from the repo root, run
+`git apply docs/experiments/b2b_b2c_flag.patch`
+then `flutter analyze` and rebuild. GSTIN stays optional for B2B (changed 2026-12-14).
+To re-enable both, apply bill-date-picker.patch first, then b2b_b2c_flag.patch.
+
 ## What changed
 
 **Frontend** (`b2b_b2c_flag.patch`, temporary)

@@ -4,6 +4,13 @@ One user needs to back-date bills (any past date and time) for a while. It's
 shipped as a separate Windows exe. The frontend is meant to be reverted
 afterwards; the backend part can stay.
 
+## Status
+**Frontend reverted on 2026-12-14** (backend kept).
+To turn it back on: from the repo root, run
+`git apply docs/experiments/bill-date-picker.patch`
+then `flutter analyze` and rebuild.
+To re-enable both, apply bill-date-picker.patch first, then b2b_b2c_flag.patch.
+
 Re-applied on 2026-12-12 (`git apply docs/experiments/bill-date-picker.patch`)
 for an APK build, alongside the b2b_b2c_flag toggle. Revert both afterwards.
 

@@ -1176,12 +1176,8 @@ Future<Map<String, dynamic>> finalizeBill(String id,
     // Warranty details captured at billing time (migration 065) — e.g. a
     // tyre's vehicle KM reading. Covers settling a draft that was held
     // before these were typed in.
-    List<Map<String, String>>? warrantyExtraData,
-    // Back-dated sale time (temporary bill-date-picker build).
-    DateTime? finalizedAt}) async {
+    List<Map<String, String>>? warrantyExtraData}) async {
   final body = <String, dynamic>{
-    if (finalizedAt != null)
-      'finalized_at': finalizedAt.toUtc().toIso8601String(),
     if (paymentMode != null) 'payment_mode': paymentMode,
     if (payments != null) 'payments': payments,
     if (collect != null && collect.isNotEmpty)
@@ -1215,7 +1211,6 @@ Future<Map<String, dynamic>> updateBillItems(
   String? customerPhone,
   String? customerAddress,
   String? customerGstin,
-  String? supplyType,
   double? discountAmount,
   /// Replaces the draft's additional charges when non-null (an empty list
   /// clears them); null leaves whatever the draft already carries.
@@ -1232,7 +1227,6 @@ Future<Map<String, dynamic>> updateBillItems(
       if (customerPhone != null) 'customer_phone': customerPhone,
       if (customerAddress != null) 'customer_address': customerAddress,
       if (customerGstin != null) 'customer_gstin': customerGstin,
-      if (supplyType != null) 'supply_type': supplyType,
       if (discountAmount != null) 'discount_amount': discountAmount,
       if (additionalCharges != null) 'additional_charges': additionalCharges,
       if (!identical(priceListId, _keepPriceList)) 'price_list_id': priceListId,

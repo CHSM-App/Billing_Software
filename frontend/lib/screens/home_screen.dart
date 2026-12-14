@@ -153,8 +153,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // customer section is open; opens on tap or when a draft / picked customer
   // already has them.
   bool _showMoreCustomerFields = false;
-  // 'B2B' / 'B2C' — temporary toggle, see docs/experiments/b2b_b2c_flag.md.
-  String _supplyType = 'B2C';
   // Rows for the ad-hoc "extra details" section under the customer fields —
   // e.g. a tyre's vehicle KM reading, available on every bill. Pre-filled
   // with the shop's default labels (Billing Setup) once per sale.
@@ -221,8 +219,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // "saved & sent" snack instead of a "saved" snack queued ahead of it.
   bool _announceSave = true;
   bool _generatingBill = false;
-  // bill-date-picker (temporary): back-dated sale time; null = now.
-  DateTime? _billDateOverride;
   bool _savingDraft = false;
   bool _savingQuote = false;
   bool _draftLoaded = false;
@@ -586,7 +582,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           }
           _customerAddressController.text = bill.customerAddress ?? '';
           _customerGstinController.text = bill.customerGstin ?? '';
-          _supplyType = bill.supplyType ?? 'B2C';
           if (_customerAddress != null || _customerGstin != null) {
             _showCustomerFields = true;
             _showMoreCustomerFields = true;
@@ -1279,7 +1274,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildBillDateButton(),
           if (_onlinePaid > 0)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.space4),
@@ -1316,50 +1310,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ],
       ),
     );
-  }
-
-  /// bill-date-picker (temporary): tap to pick the bill's date & time,
-  /// long-press to go back to "now".
-  Widget _buildBillDateButton() {
-    final ml = MaterialLocalizations.of(context);
-    final at = _billDateOverride;
-    final label = at == null
-        ? 'Bill date: Now'
-        : 'Bill date: ${ml.formatCompactDate(at)} '
-            '${ml.formatTimeOfDay(TimeOfDay.fromDateTime(at))}';
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton.icon(
-        onPressed: _pickBillDate,
-        onLongPress: () => setState(() => _billDateOverride = null),
-        icon: const Icon(Icons.event, size: 18),
-        label: Text(label,
-            style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: at == null ? null : AppColors.error)),
-      ),
-    );
-  }
-
-  Future<void> _pickBillDate() async {
-    final now = DateTime.now();
-    final initial = _billDateOverride ?? now;
-    final date = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime(2000),
-      lastDate: now,
-    );
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(initial),
-    );
-    if (time == null || !mounted) return;
-    var picked =
-        DateTime(date.year, date.month, date.day, time.hour, time.minute);
-    if (picked.isAfter(now)) picked = now;
-    setState(() => _billDateOverride = picked);
   }
 
   /// One old credit bill: [✓] Bill 0007 · 05 Oct / due ₹500 · [collect ₹].
@@ -2415,7 +2365,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         customerPhone: customerPhone,
         customerAddress: customerAddress,
         customerGstin: customerGstin,
-        supplyType: _supplyType,
         discountAmount: discountAmount,
         additionalCharges: additionalCharges,
         priceListId: priceListId,
@@ -2431,7 +2380,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       if (customerPhone != null) 'customer_phone': customerPhone,
       if (customerAddress != null) 'customer_address': customerAddress,
       if (customerGstin != null) 'customer_gstin': customerGstin,
-      'supply_type': _supplyType,
       if (discountAmount > 0) 'discount_amount': discountAmount,
       if (additionalCharges.isNotEmpty)
         'additional_charges': additionalCharges,
@@ -2654,13 +2602,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (_collectTotal > 0) {
       if (mounted) {
         _showSnack(context.l10n.billingCollectNeedsInternet, isError: true);
-      }
-      return;
-    }
-    // bill-date-picker: back-dating goes through finalize, online only.
-    if (_billDateOverride != null) {
-      if (mounted) {
-        _showSnack('Connect to internet to back-date a bill', isError: true);
       }
       return;
     }
@@ -3151,7 +3092,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void _clearCustomerExtras() {
     _customerAddressController.clear();
     _customerGstinController.clear();
-    _supplyType = 'B2C';
     _showMoreCustomerFields = false;
     final newLabels = adHocWarrantyLabels(_warrantyRows);
     if (newLabels.isNotEmpty) rememberWarrantyLabels(newLabels);
@@ -3658,8 +3598,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   ///     PDF dialog closes, so a screen-local snackbar would never be seen.
   ///     [_showGlobalSnack] survives the pop.
   void _onBillSaved(Bill bill) {
-    // bill-date-picker: the next bill starts at "now" again.
-    if (mounted) setState(() => _billDateOverride = null);
     // Stock, history and (for a table order) the table's state all changed.
     _refreshAfterBill(bill);
     unawaited(_recordModeUse(bill));
@@ -3722,7 +3660,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           customerPhone: _customerPhoneController.text.trim().nullIfEmpty,
           customerAddress: _customerAddress,
           customerGstin: _customerGstin,
-          supplyType: _supplyType,
           discountAmount:
               double.tryParse(_discountAmtController.text.trim()) ?? 0.0,
           additionalCharges: additionalCharges,
@@ -3733,8 +3670,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             paymentMode: _paymentMode,
             payments: _splitPaymentsJson,
             collect: _collectMap,
-            warrantyExtraData: _warrantyExtraDataPayload,
-            finalizedAt: _billDateOverride);
+            warrantyExtraData: _warrantyExtraDataPayload);
       } else {
         final draft = await createBill({
           'items': _cartPayload,
@@ -3745,7 +3681,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             'customer_phone': _customerPhoneController.text.trim(),
           if (_customerAddress != null) 'customer_address': _customerAddress,
           if (_customerGstin != null) 'customer_gstin': _customerGstin,
-          'supply_type': _supplyType,
           'payment_mode': _draftMode,
           'status': 'draft',
           'price_list_id': _priceListId,
@@ -3760,8 +3695,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             paymentMode: _paymentMode,
             payments: _splitPaymentsJson,
             collect: _collectMap,
-            warrantyExtraData: _warrantyExtraDataPayload,
-            finalizedAt: _billDateOverride);
+            warrantyExtraData: _warrantyExtraDataPayload);
       }
       // Old dues ticked for collection were paid off by the server in the
       // same transaction, and this bill carries them as "Prev. due" lines —
@@ -5485,28 +5419,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                       ),
                             ),
                           ),
-                          // Temporary (docs/experiments/b2b_b2c_flag.md).
-                          // B2B opens the fields so the GSTIN can be typed.
-                          SegmentedButton<String>(
-                            segments: const [
-                              ButtonSegment(value: 'B2C', label: Text('B2C')),
-                              ButtonSegment(value: 'B2B', label: Text('B2B')),
-                            ],
-                            selected: {_supplyType},
-                            showSelectedIcon: false,
-                            style: const ButtonStyle(
-                              visualDensity: VisualDensity.compact,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onSelectionChanged: (s) => setLocal(() {
-                              _supplyType = s.first;
-                              if (_supplyType == 'B2B') {
-                                _showCustomerFields = true;
-                                _showMoreCustomerFields = true;
-                              }
-                            }),
-                          ),
-                          const SizedBox(width: AppSpacing.space8),
                           AnimatedRotation(
                             turns: _showCustomerFields ? 0.5 : 0,
                             duration: const Duration(milliseconds: 200),

@@ -753,8 +753,6 @@ class Bill {
   /// older bills and from older backends.
   final String? customerAddress;
   final String? customerGstin;
-  /// 'B2B' / 'B2C' (migration 086). Null = not flagged.
-  final String? supplyType;
   final double subtotal;
   final double taxAmount;
   final double discountAmount;
@@ -949,7 +947,6 @@ class Bill {
     this.customerPhone,
     this.customerAddress,
     this.customerGstin,
-    this.supplyType,
     required this.subtotal,
     required this.taxAmount,
     this.discountAmount = 0.0,
@@ -992,7 +989,6 @@ class Bill {
         customerPhone: j['customer_phone'],
         customerAddress: j['customer_address'] as String?,
         customerGstin: j['customer_gstin'] as String?,
-        supplyType: j['supply_type'] as String?,
         subtotal: double.parse(j['subtotal'].toString()),
         taxAmount: double.parse(j['tax_amount'].toString()),
         discountAmount: j['discount_amount'] != null
