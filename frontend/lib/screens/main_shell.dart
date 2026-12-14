@@ -194,6 +194,11 @@ class _MainShellState extends ConsumerState<MainShell>
         // it; only the one whose own role moved is signed out.
         _recheckDeviceAccess();
         break;
+      case 'settings':
+        // The owner saved the business profile / Billing Setup on some device.
+        // The license check re-syncs those settings and invalidates them.
+        _recheckDeviceAccess();
+        break;
       case 'store':
         // A customer placed an order, or another device accepted/rejected one.
         ref.read(onlineOrdersProvider.notifier).refreshSilently();

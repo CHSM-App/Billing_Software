@@ -2726,6 +2726,18 @@ abstract class AppLocalizations {
   /// **'Payment Mode'**
   String get billingPaymentMode;
 
+  /// No description provided for @billingSelectPaymentMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Select payment mode'**
+  String get billingSelectPaymentMode;
+
+  /// No description provided for @billingAlreadyPrinted.
+  ///
+  /// In en, this message translates to:
+  /// **'Bill already printed — select a payment mode to print the final bill'**
+  String get billingAlreadyPrinted;
+
   /// No description provided for @billingGenerateBill.
   ///
   /// In en, this message translates to:

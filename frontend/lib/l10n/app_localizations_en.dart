@@ -1472,6 +1472,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get billingPaymentMode => 'Payment Mode';
 
   @override
+  String get billingSelectPaymentMode => 'Select payment mode';
+
+  @override
+  String get billingAlreadyPrinted =>
+      'Bill already printed — select a payment mode to print the final bill';
+
+  @override
   String get billingGenerateBill => 'Generate Bill';
 
   @override

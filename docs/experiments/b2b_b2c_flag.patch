@@ -92,24 +92,6 @@ index 3eb7f4b3c..071d34524 100644
      _showMoreCustomerFields = false;
      final newLabels = adHocWarrantyLabels(_warrantyRows);
      if (newLabels.isNotEmpty) rememberWarrantyLabels(newLabels);
-@@ -3244,10 +3250,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
-                         controller: _customerGstinController,
-                         maxLength: 15,
-                         inputFormatters: const [UpperCaseTextFormatter()],
--                        errorText: v.text.trim().isEmpty ||
--                                _gstinRe.hasMatch(v.text.trim())
--                            ? null
--                            : l10n.billingCustomerGstinInvalid,
-+                        errorText: v.text.trim().isEmpty
-+                            ? (_supplyType == 'B2B'
-+                                ? 'GSTIN needed for a B2B bill'
-+                                : null)
-+                            : _gstinRe.hasMatch(v.text.trim())
-+                                ? null
-+                                : l10n.billingCustomerGstinInvalid,
-                         prefixIcon: const Icon(Icons.receipt_long_outlined,
-                             size: 16, color: AppColors.textSecondary),
-                       ),
 @@ -3628,6 +3637,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
            customerPhone: _customerPhoneController.text.trim().nullIfEmpty,
            customerAddress: _customerAddress,

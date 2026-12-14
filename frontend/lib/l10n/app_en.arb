@@ -490,6 +490,8 @@
   "billingCustomerPhone": "Customer phone (optional)",
   "billingDiscountAmount": "Discount amount",
   "billingPaymentMode": "Payment Mode",
+  "billingSelectPaymentMode": "Select payment mode",
+  "billingAlreadyPrinted": "Bill already printed — select a payment mode to print the final bill",
   "billingGenerateBill": "Generate Bill",
   "billingSaveDraft": "Save Order",
   "billingHoldBill": "Hold Bill",

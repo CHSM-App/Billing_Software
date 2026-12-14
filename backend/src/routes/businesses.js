@@ -4,6 +4,7 @@ const fs = require('fs');
 const { pool, poolConnect, sql } = require('../db');
 const { requireAuth } = require('../auth');
 const audit = require('../audit');
+const { broadcast } = require('../realtime');
 const logger = require('../logger');
 const billSettings = require('../billSettings');
 const businessPrefs = require('../businessPrefs');
@@ -485,6 +486,10 @@ router.put('/profile', requireAuth, ownerOnly, async (req, res) => {
       oldSnapshot,
       newSnapshot,
     );
+
+    // Other devices of this business re-read their settings (Billing Setup,
+    // GST, …) now instead of on their next open.
+    broadcast(req.user.business_id, { type: 'settings' });
 
     return res.json(newBusiness);
   } catch (err) {

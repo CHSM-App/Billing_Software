@@ -490,6 +490,8 @@
   "billingCustomerPhone": "ग्राहकाचा मोबाइल (ऐच्छिक)",
   "billingDiscountAmount": "सूट रक्कम",
   "billingPaymentMode": "पेमेंट पद्धत",
+  "billingSelectPaymentMode": "पेमेंट पद्धत निवडा",
+  "billingAlreadyPrinted": "बिल आधीच प्रिंट झाले — अंतिम बिलासाठी पेमेंट पद्धत निवडा",
   "billingGenerateBill": "बिल तयार करा",
   "billingSaveDraft": "ऑर्डर नोंदवा",
   "billingHoldBill": "बिल होल्ड करा",

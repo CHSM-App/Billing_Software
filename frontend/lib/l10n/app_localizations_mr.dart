@@ -1468,6 +1468,13 @@ class AppLocalizationsMr extends AppLocalizations {
   String get billingPaymentMode => 'पेमेंट पद्धत';
 
   @override
+  String get billingSelectPaymentMode => 'पेमेंट पद्धत निवडा';
+
+  @override
+  String get billingAlreadyPrinted =>
+      'बिल आधीच प्रिंट झाले — अंतिम बिलासाठी पेमेंट पद्धत निवडा';
+
+  @override
   String get billingGenerateBill => 'बिल तयार करा';
 
   @override

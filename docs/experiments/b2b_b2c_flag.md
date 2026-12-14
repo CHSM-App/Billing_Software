@@ -13,8 +13,7 @@ The backend part is additive and can stay.
   - A B2C | B2B toggle in the "Customer details" header. It defaults to B2C.
     Picking B2B opens the customer fields and "More details", so the GSTIN
     field shows.
-  - With B2B picked and no GSTIN, the GSTIN field shows "GSTIN needed for a B2B
-    bill". This is only a warning and never blocks the sale.
+  - GSTIN is optional for B2B too; only a malformed GSTIN is flagged.
   - Both `createBill` maps and both `updateBillItems` calls send the flag.
   - A reopened draft restores its flag. `_clearCustomerExtras` resets it to B2C
     after each bill.

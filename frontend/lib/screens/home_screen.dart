@@ -183,6 +183,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // only collects the balance. Zero for every other bill.
   double _onlinePaid = 0;
   String? _onlinePaidRef;
+  // Pay after print: the reopened draft's bill was already printed (and not
+  // edited since), so the next step is the final bill — a mode is required.
+  bool _billPrinted = false;
   // Bills this device settled per mode — "+" offers the most-used one.
   Map<String, int> _modeUse = const {};
   // Inline error shown inside the billing card when a credit bill is missing
@@ -382,7 +385,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     });
     HardwareKeyboard.instance.addHandler(_globalKeyHandler);
     _loadChargeSuggestions();
-    _payRows.add(_newPayRow('cash'));
+    _payRows.add(_newPayRow(''));
     _loadModeUse();
   }
 
@@ -565,7 +568,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       if (mounted) {
         setState(() {
           // A draft is never split — its parts are chosen when it is settled.
-          _resetPayRows(bill.hasOnlinePrepayment ? 'upi' : bill.paymentMode);
+          // Its stored mode is only a placeholder ('cash'), so the cashier
+          // picks the mode again unless it was prepaid online.
+          _resetPayRows(bill.hasOnlinePrepayment ? 'upi' : '');
+          _billPrinted = bill.printedAt != null;
           if (bill.hasOnlinePrepayment) _prefillOnlinePayment(bill);
           if (bill.customerName != null) {
             _customerNameController.text = bill.customerName!;
@@ -1013,8 +1019,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       _payRows.length > 1 ? 'split' : _payRows.first.mode;
 
   /// The mode a parked draft carries. A draft is never split — the parts are
-  /// chosen when it is settled.
-  String get _draftMode => _payRows.first.mode;
+  /// chosen when it is settled. None picked yet → 'cash', the server needs one.
+  String get _draftMode =>
+      _payRows.first.mode.isEmpty ? 'cash' : _payRows.first.mode;
 
   bool get _hasCreditPart => _payRows.any((r) => r.mode == 'credit');
 
@@ -1139,11 +1146,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   /// Back to a single row in [mode] — after a settle, or for a reopened draft.
-  void _resetPayRows([String mode = 'cash']) {
+  /// '' = no mode yet; the cashier must pick one before settling.
+  void _resetPayRows([String mode = '']) {
     final old = List<_PayRow>.from(_payRows);
     _payRows
       ..clear()
-      ..add(_newPayRow(_payModes.contains(mode) ? mode : 'cash'));
+      ..add(_newPayRow(_payModes.contains(mode) ? mode : ''));
     _payRowsBase = null;
     _onlinePaid = 0;
     _onlinePaidRef = null;
@@ -1163,7 +1171,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _onlinePaidRef = bill.onlinePaymentTxnId;
     if (_onlinePaid >= bill.total - bill.discountAmount - 0.004) return;
     _payRows.first.amountController.text = _fmtPayAmount(_onlinePaid);
-    _payRows.add(_newPayRow('cash'));
+    _payRows.add(_newPayRow(''));
   }
 
   /// What is still to collect at the counter: the payable less any advance
@@ -1218,6 +1226,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   /// Every settle path runs this first: the rows must add up to the payable,
   /// then a credit part needs its customer.
   bool _validatePayment() {
+    if (_payRows.any((r) => r.mode.isEmpty)) {
+      _showSnack(context.l10n.billingSelectPaymentMode, isError: true);
+      return false;
+    }
     for (final line in _prevDueLines) {
       if (line.tooMuch) {
         _showSnack(
@@ -1437,6 +1449,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 isDense: true,
               ),
               items: [
+                // Blank: back to "not chosen" — settling then asks for one.
+                DropdownMenuItem(
+                    value: '',
+                    child: Text(l10n.billingSelectPaymentMode,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.textSecondary))),
                 for (final m in _payModes)
                   if (!taken.contains(m))
                     DropdownMenuItem(
@@ -2066,6 +2085,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       _discountPctController.clear();
       _discountAmtController.clear();
       _clearCharges();
+      setState(_resetPayRows);
     }
   }
 
@@ -2442,6 +2462,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Future<void> _printPayLater({required bool inSheet}) async {
     final l10n = context.l10n;
     if (_blockedUnsyncedLocalDraft()) return;
+    // Printed once already: the next print is the final bill, with a mode.
+    if (_billPrinted) {
+      _showSnack(l10n.billingAlreadyPrinted, isError: true);
+      return;
+    }
     final cart = ref.read(cartProvider);
     if (cart.isEmpty) {
       _showSnack(l10n.billingAddAtLeastOneItemFirst, isError: true);
@@ -2785,6 +2810,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   /// name/phone a credit bill requires.
   Future<void> _settle(BuildContext anchor,
       {required bool inSheet, bool? withReceipt}) async {
+    // No mode yet + Pay after print on + not printed yet → this tap prints
+    // the bill to hand over; the final bill comes once a mode is picked.
+    if (_payRows.any((r) => r.mode.isEmpty) &&
+        !_billPrinted &&
+        (ref.read(billSettingsProvider).valueOrNull?.payAfterPrint ?? false)) {
+      return _printPayLater(inSheet: inSheet);
+    }
     if (!_validatePayment()) return;
     if (!await _confirmSettle(anchor,
         confirmLabel: context.l10n.billingConfirmSettle,
@@ -3304,13 +3336,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         controller: _customerGstinController,
                         maxLength: 15,
                         inputFormatters: const [UpperCaseTextFormatter()],
-                        errorText: v.text.trim().isEmpty
-                            ? (_supplyType == 'B2B'
-                                ? 'GSTIN needed for a B2B bill'
-                                : null)
-                            : _gstinRe.hasMatch(v.text.trim())
-                                ? null
-                                : l10n.billingCustomerGstinInvalid,
+                        errorText: v.text.trim().isEmpty ||
+                                _gstinRe.hasMatch(v.text.trim())
+                            ? null
+                            : l10n.billingCustomerGstinInvalid,
                         prefixIcon: const Icon(Icons.receipt_long_outlined,
                             size: 16, color: AppColors.textSecondary),
                       ),
@@ -4450,6 +4479,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Editing a printed order un-prints it on the server too (printed_at is
+    // cleared), so it may be printed for payment-later again.
+    ref.listen(cartProvider, (_, __) => _billPrinted = false);
     final businessName = ref.watch(businessNameProvider);
     final userName = ref.watch(userNameProvider);
     final isWide = MediaQuery.of(context).size.width >= 720;
