@@ -16,6 +16,7 @@ class IosPrintBenchScreen extends StatefulWidget {
 class _IosPrintBenchScreenState extends State<IosPrintBenchScreen> {
   IosPrintMethod _method = IosPrintMethod.a;
   bool _raster = true;
+  bool _compact = false;
   int _paperDots = 576;
   final _burst = TextEditingController(text: '16');
   final _delay = TextEditingController(text: '6');
@@ -31,11 +32,12 @@ class _IosPrintBenchScreenState extends State<IosPrintBenchScreen> {
 
   Future<void> _print() async {
     setState(() => _busy = true);
-    final tag = '${_raster ? 'raster' : 'text'} ${_paperDots == 576 ? '80' : '58'}mm';
+    final tag = '${_raster ? (_compact ? 'compact raster' : 'raster') : 'text'} ${_paperDots == 576 ? '80' : '58'}mm';
     try {
       final svc = PrinterService.instance;
       final bytes =
-          await svc.buildBenchPayload(raster: _raster, paperDots: _paperDots);
+          await svc.buildBenchPayload(
+          raster: _raster, paperDots: _paperDots, compact: _compact);
       final line = await svc.iosBenchPrint(_method, bytes,
           burst: int.tryParse(_burst.text) ?? 16,
           delayMs: int.tryParse(_delay.text) ?? 6);
@@ -87,7 +89,13 @@ class _IosPrintBenchScreenState extends State<IosPrintBenchScreen> {
             selected: {_raster},
             onSelectionChanged: (s) => setState(() => _raster = s.first),
           ),
-          const SizedBox(height: 12),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Compact image'),
+            subtitle: const Text('Skip blank rows and trim white space (raster only)'),
+            value: _compact,
+            onChanged: _raster ? (v) => setState(() => _compact = v) : null,
+          ),
           SegmentedButton<int>(
             segments: const [
               ButtonSegment(value: 384, label: Text('58 mm')),

@@ -1579,7 +1579,7 @@ class PrinterService {
   /// A long receipt (~70 lines) for the speed test: [raster] renders it the way
   /// bills print (GS v 0 image), otherwise plain ESC/POS text.
   Future<List<int>> buildBenchPayload(
-      {required bool raster, int paperDots = 576}) async {
+      {required bool raster, int paperDots = 576, bool compact = false}) async {
     final cols = _profileForDots(paperDots).cols;
     String row(String l, String r) =>
         l + ' ' * (cols - l.length - r.length).clamp(1, cols) + r;
@@ -1598,7 +1598,8 @@ class PrinterService {
       _centre('*** END ***', cols),
     ];
     if (raster) {
-      return RasterLab.linesToReceiptRaster(lines, width: paperDots);
+      return RasterLab.linesToReceiptRaster(lines,
+          width: paperDots, compact: compact);
     }
     return [
       for (final l in lines) ...[...l.codeUnits, 0x0A],

@@ -205,7 +205,7 @@ class PrinterService {
   }
 
   Future<List<int>> buildBenchPayload(
-      {required bool raster, int paperDots = 576}) async {
+      {required bool raster, int paperDots = 576, bool compact = false}) async {
     throw PrinterException('Printing is not supported in the browser.');
   }
 

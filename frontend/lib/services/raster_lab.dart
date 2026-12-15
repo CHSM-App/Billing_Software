@@ -74,7 +74,12 @@ class RasterLab {
 
   /// Emit banded GS v 0 commands from a packed buffer. [bandHeight] <= 0 => one
   /// block. Bands keep clone printers with small buffers from overrunning.
-  static Uint8List _gsv0(_Packed p, {int bandHeight = 256}) {
+  static Uint8List _gsv0(_Packed p,
+      {int bandHeight = 256, bool compact = false}) {
+    if (compact) {
+      return compactGsv0(p.bytes, p.bytesPerRow, p.height,
+          bandHeight: bandHeight);
+    }
     final xL = p.bytesPerRow & 0xFF;
     final xH = (p.bytesPerRow >> 8) & 0xFF;
     final out = BytesBuilder();
@@ -84,6 +89,53 @@ class RasterLab {
       out.add([0x1D, 0x76, 0x30, 0x00, xL, xH, bh & 0xFF, (bh >> 8) & 0xFF]);
       out.add(Uint8List.sublistView(
           p.bytes, y0 * p.bytesPerRow, (y0 + bh) * p.bytesPerRow));
+    }
+    return out.toBytes();
+  }
+
+  /// The same picture as [_gsv0] in fewer bytes, so Bluetooth keeps up with
+  /// the print head: a run of blank rows becomes one ESC J paper feed instead
+  /// of rows of white dots, and each band stops at its last inked byte
+  /// (GS v 0 prints left-aligned, so the dots stay where they were).
+  @visibleForTesting
+  static Uint8List compactGsv0(Uint8List bits, int bytesPerRow, int height,
+      {int bandHeight = 256}) {
+    int inkWidth(int y) {
+      final o = y * bytesPerRow;
+      for (var x = bytesPerRow - 1; x >= 0; x--) {
+        if (bits[o + x] != 0) return x + 1;
+      }
+      return 0;
+    }
+
+    final ink = [for (var y = 0; y < height; y++) inkWidth(y)];
+    final band = bandHeight <= 0 ? height : bandHeight;
+    final out = BytesBuilder();
+    var y = 0;
+    while (y < height) {
+      if (ink[y] == 0) {
+        var n = 0;
+        while (y < height && ink[y] == 0) {
+          n++;
+          y++;
+        }
+        for (; n > 0; n -= 255) {
+          out.add([0x1B, 0x4A, n > 255 ? 255 : n]);
+        }
+        continue;
+      }
+      final y0 = y;
+      var w = 0;
+      while (y < height && ink[y] != 0 && y - y0 < band) {
+        if (ink[y] > w) w = ink[y];
+        y++;
+      }
+      final bh = y - y0;
+      out.add([0x1D, 0x76, 0x30, 0x00, w & 0xFF, w >> 8, bh & 0xFF, bh >> 8]);
+      for (var r = y0; r < y; r++) {
+        out.add(Uint8List.sublistView(
+            bits, r * bytesPerRow, r * bytesPerRow + w));
+      }
     }
     return out.toBytes();
   }
@@ -328,6 +380,7 @@ class RasterLab {
     double fontSize = 24,
     int threshold = 128,
     int bandHeight = 256,
+    bool compact = false,
     List<String> fontFamilies = const [
       'monospace',
       'NotoSansDevanagari',
@@ -339,7 +392,7 @@ class RasterLab {
         width: width, fontSize: fontSize, fontFamilies: fontFamilies);
     final packed = await _pack(img, threshold: threshold);
     final out = BytesBuilder();
-    out.add(_gsv0(packed, bandHeight: bandHeight));
+    out.add(_gsv0(packed, bandHeight: bandHeight, compact: compact));
     out.add(_feed(4));
     img.dispose();
     return out.toBytes();
