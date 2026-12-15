@@ -755,21 +755,21 @@ class _SettingsContentState extends State<_SettingsContent>
                         ),
                       ),
                       // Temporary: compares Bluetooth send methods on iOS.
-                      if (isIOS) ...[
-                        const SizedBox(height: AppSpacing.space8),
-                        _buildNavCard(
-                          context,
-                          icon: Icons.speed,
-                          iconColor: AppColors.accent,
-                          title: 'iOS Print Speed Test',
-                          subtitle: 'Compare Bluetooth print methods',
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) => const IosPrintBenchScreen()),
-                          ),
-                        ),
-                      ],
+                      // if (isIOS) ...[
+                        // const SizedBox(height: AppSpacing.space8),
+                        // _buildNavCard(
+                          // context,
+                          // icon: Icons.speed,
+                          // iconColor: AppColors.accent,
+                          // title: 'iOS Print Speed Test',
+                          // subtitle: 'Compare Bluetooth print methods',
+                          // onTap: () => Navigator.push(
+                            // context,
+                            // MaterialPageRoute(
+                                // builder: (_) => const IosPrintBenchScreen()),
+                          // ),
+                        // ),
+                      // ],
                       // const SizedBox(height: AppSpacing.space8),
                       // _buildNavCard(
                       //   context,
