@@ -753,9 +753,15 @@ class _MainShellState extends ConsumerState<MainShell>
                     Expanded(
                       child: NotificationListener<ScrollNotification>(
                         onNotification: _onPageScroll,
-                        child: IndexedStack(
-                          index: safeIndex,
-                          children: items.map((e) => e.screen).toList(),
+                        // On iOS every tab's scroll view would otherwise share
+                        // this route's PrimaryScrollController, and any status-
+                        // bar tap (iOS also fires one on its own, e.g. coming
+                        // back from a pushed page) scrolls them all to the top.
+                        child: PrimaryScrollController.none(
+                          child: IndexedStack(
+                            index: safeIndex,
+                            children: items.map((e) => e.screen).toList(),
+                          ),
                         ),
                       ),
                     ),
