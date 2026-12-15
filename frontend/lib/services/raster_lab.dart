@@ -27,6 +27,18 @@ enum DemoLang {
   final String font;
 }
 
+/// How a receipt image goes to the printer. Bills use [compact]; the others
+/// are iOS speed-test experiments (see the print bench screen).
+enum RasterEncoding {
+  full('Full image (old)'),
+  compact('Compact (bills now)'),
+  columns('Skip white (ESC *)'),
+  halfHeight('Half height');
+
+  const RasterEncoding(this.label);
+  final String label;
+}
+
 class RasterLab {
   static const int dots80mm = 576; // 80mm @ 203dpi
   static const int dots58mm = 384;
@@ -100,7 +112,7 @@ class RasterLab {
   /// MPT-III it fed short, so the lines overlapped.
   @visibleForTesting
   static Uint8List compactGsv0(Uint8List bits, int bytesPerRow, int height,
-      {int bandHeight = 256}) {
+      {int bandHeight = 256, int m = 0}) {
     int inkWidth(int y) {
       final o = y * bytesPerRow;
       for (var x = bytesPerRow - 1; x >= 0; x--) {
@@ -122,7 +134,7 @@ class RasterLab {
         y++;
       }
       final bh = y - y0;
-      out.add([0x1D, 0x76, 0x30, 0x00, w & 0xFF, w >> 8, bh & 0xFF, bh >> 8]);
+      out.add([0x1D, 0x76, 0x30, m, w & 0xFF, w >> 8, bh & 0xFF, bh >> 8]);
       if (blank) {
         out.add(Uint8List(bh));
         continue;
@@ -132,6 +144,73 @@ class RasterLab {
             bits, r * bytesPerRow, r * bytesPerRow + w));
       }
     }
+    return out.toBytes();
+  }
+
+  /// Experiment: [compactGsv0] at half the rows, printed double height (m=2).
+  /// Each row pair is OR-ed so hairline rules survive; text gets a little
+  /// blocky top to bottom.
+  @visibleForTesting
+  static Uint8List halfHeightGsv0(Uint8List bits, int bytesPerRow, int height,
+      {int bandHeight = 256}) {
+    final h = (height + 1) >> 1;
+    final half = Uint8List(bytesPerRow * h);
+    for (var y = 0; y < height; y++) {
+      final o = (y >> 1) * bytesPerRow, s = y * bytesPerRow;
+      for (var x = 0; x < bytesPerRow; x++) {
+        half[o + x] |= bits[s + x];
+      }
+    }
+    return compactGsv0(half, bytesPerRow, h, bandHeight: bandHeight, m: 2);
+  }
+
+  /// Experiment: the picture as 24-dot ESC * strips that send only their
+  /// inked column runs, with ESC $ jumping over the white. GS v 0 must send
+  /// every byte up to a row's last dot, so a right-aligned price drags the
+  /// whole width along. GS P sets motion units to 1/203" so ESC $ and ESC 3
+  /// count dots; [stripFeed] is the knob if a printer feeds strips short/long.
+  @visibleForTesting
+  static Uint8List columnsEscStar(Uint8List bits, int bytesPerRow, int height,
+      {int stripFeed = 24}) {
+    final width = bytesPerRow * 8;
+    final out = BytesBuilder()
+      ..add([0x1D, 0x50, 203, 203]) // GS P: 1/203" motion units
+      ..add([0x1B, 0x33, stripFeed]); // ESC 3: strip line spacing
+    for (var y0 = 0; y0 < height; y0 += 24) {
+      final col = Uint8List(width * 3);
+      final inked = List<bool>.filled(width, false);
+      for (var k = 0; k < 24 && y0 + k < height; k++) {
+        final o = (y0 + k) * bytesPerRow;
+        for (var x = 0; x < width; x++) {
+          if ((bits[o + (x >> 3)] & (0x80 >> (x & 7))) != 0) {
+            col[x * 3 + (k >> 3)] |= 0x80 >> (k & 7);
+            inked[x] = true;
+          }
+        }
+      }
+      var x = 0;
+      while (x < width) {
+        if (!inked[x]) {
+          x++;
+          continue;
+        }
+        final x0 = x;
+        // A jump costs 9 bytes (ESC $ + ESC * header), about 3 columns, so
+        // runs split by a shorter gap go as one.
+        var gap = 0;
+        while (x < width && gap <= 3) {
+          gap = inked[x] ? 0 : gap + 1;
+          x++;
+        }
+        final x1 = x - gap, n = x1 - x0;
+        out
+          ..add([0x1B, 0x24, x0 & 0xFF, x0 >> 8])
+          ..add([0x1B, 0x2A, 33, n & 0xFF, n >> 8])
+          ..add(Uint8List.sublistView(col, x0 * 3, x1 * 3));
+      }
+      out.addByte(0x0A);
+    }
+    out.add([0x1B, 0x32]); // ESC 2: back to default line spacing
     return out.toBytes();
   }
 
@@ -319,7 +398,10 @@ class RasterLab {
     int threshold = 128,
     int bandHeight = 256,
     // Bills always go compact: same print, far fewer bytes (see compactGsv0).
-    bool compact = true,
+    // The rest, [feedLines] and [stripFeed] are for the iOS speed test.
+    RasterEncoding encoding = RasterEncoding.compact,
+    int feedLines = 4,
+    int stripFeed = 24,
     List<String> fonts = const [
       'monospace',
       'NotoSansDevanagari',
@@ -330,8 +412,18 @@ class RasterLab {
     final img = await _renderRows(rows, width: width, baseSize: fontSize, fonts: fonts);
     final packed = await _pack(img, threshold: threshold);
     final out = BytesBuilder();
-    out.add(_gsv0(packed, bandHeight: bandHeight, compact: compact));
-    out.add(_feed(4));
+    out.add(switch (encoding) {
+      RasterEncoding.full => _gsv0(packed, bandHeight: bandHeight),
+      RasterEncoding.compact =>
+        _gsv0(packed, bandHeight: bandHeight, compact: true),
+      RasterEncoding.halfHeight => halfHeightGsv0(
+          packed.bytes, packed.bytesPerRow, packed.height,
+          bandHeight: bandHeight),
+      RasterEncoding.columns => columnsEscStar(
+          packed.bytes, packed.bytesPerRow, packed.height,
+          stripFeed: stripFeed),
+    });
+    out.add(_feed(feedLines));
     img.dispose();
     return out.toBytes();
   }

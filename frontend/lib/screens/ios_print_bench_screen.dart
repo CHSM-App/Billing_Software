@@ -5,6 +5,7 @@ import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, rootBundle;
 
 import '../services/printer_service.dart';
+import '../services/raster_lab.dart' show RasterEncoding;
 import '../storage.dart' show getLogoBytes;
 
 /// iOS-only experiment: prints the same long receipt with different Bluetooth
@@ -20,10 +21,12 @@ class IosPrintBenchScreen extends StatefulWidget {
 class _IosPrintBenchScreenState extends State<IosPrintBenchScreen> {
   IosPrintMethod _method = IosPrintMethod.a;
   bool _raster = true;
-  bool _compact = true;
+  RasterEncoding _encoding = RasterEncoding.compact;
+  bool _textItems = false;
   int _paperDots = 576;
   final _burst = TextEditingController(text: '16');
   final _delay = TextEditingController(text: '6');
+  final _stripFeed = TextEditingController(text: '24');
   bool _busy = false;
   final List<String> _log = [];
 
@@ -31,6 +34,7 @@ class _IosPrintBenchScreenState extends State<IosPrintBenchScreen> {
   void dispose() {
     _burst.dispose();
     _delay.dispose();
+    _stripFeed.dispose();
     super.dispose();
   }
 
@@ -45,15 +49,22 @@ class _IosPrintBenchScreenState extends State<IosPrintBenchScreen> {
 
   Future<void> _print() async {
     setState(() => _busy = true);
-    final tag = '${_raster ? (_compact ? 'compact raster' : 'raster') : 'text'} ${_paperDots == 576 ? '80' : '58'}mm';
+    final stripFeed = int.tryParse(_stripFeed.text) ?? 24;
+    final image = '${_encoding.label}'
+        '${_encoding == RasterEncoding.columns ? ' feed $stripFeed' : ''}'
+        '${_textItems ? ' + text items' : ''}';
+    var tag = '${_raster ? image : 'text'} ${_paperDots == 576 ? '80' : '58'}mm';
     try {
       final svc = PrinterService.instance;
       final bytes =
           await svc.buildBenchPayload(
           raster: _raster,
           paperDots: _paperDots,
-          compact: _compact,
+          encoding: _encoding,
+          textItems: _textItems,
+          stripFeed: stripFeed,
           logo: _raster ? await _logo() : null);
+      tag += ' · ${(bytes.length / 1024).toStringAsFixed(1)} KB';
       final line = await svc.iosBenchPrint(_method, bytes,
           burst: int.tryParse(_burst.text) ?? 16,
           delayMs: int.tryParse(_delay.text) ?? 6);
@@ -105,12 +116,31 @@ class _IosPrintBenchScreenState extends State<IosPrintBenchScreen> {
             selected: {_raster},
             onSelectionChanged: (s) => setState(() => _raster = s.first),
           ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<RasterEncoding>(
+            initialValue: _encoding,
+            decoration: const InputDecoration(labelText: 'Image encoding'),
+            items: [
+              for (final e in RasterEncoding.values)
+                DropdownMenuItem(value: e, child: Text(e.label)),
+            ],
+            onChanged: _raster && !_busy
+                ? (e) => setState(() => _encoding = e!)
+                : null,
+          ),
+          if (_encoding == RasterEncoding.columns)
+            TextField(
+              controller: _stripFeed,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                  labelText: 'Strip feed (raise if lines overlap, lower if gaps)'),
+            ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Compact image'),
-            subtitle: const Text('How bills are now sent. Off = old full image'),
-            value: _compact,
-            onChanged: _raster ? (v) => setState(() => _compact = v) : null,
+            title: const Text('Text item rows'),
+            subtitle: const Text('Items in printer font, rest as image'),
+            value: _textItems,
+            onChanged: _raster ? (v) => setState(() => _textItems = v) : null,
           ),
           SegmentedButton<int>(
             segments: const [

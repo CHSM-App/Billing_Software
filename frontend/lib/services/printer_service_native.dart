@@ -1577,20 +1577,31 @@ class PrinterService {
   // -------------------------------------------------------------------------
 
   /// A 20-item bill with [logo] for the speed test: [raster] renders it the
-  /// way bills print (same renderer; [compact] picks the encoding), otherwise
-  /// plain ESC/POS text without the logo.
+  /// way bills print (same renderer; [encoding] picks how the image is sent,
+  /// [textItems] sends the item rows as printer text between two images),
+  /// otherwise plain ESC/POS text without the logo.
   Future<List<int>> buildBenchPayload(
       {required bool raster,
       int paperDots = 576,
-      bool compact = true,
+      RasterEncoding encoding = RasterEncoding.compact,
+      bool textItems = false,
+      int stripFeed = 24,
       ui.Image? logo}) async {
     final stamp = DateTime.now().toString().substring(0, 19);
+    final cols = _profileForDots(paperDots).cols;
+    String row(String l, String r) =>
+        l + ' ' * (cols - l.length - r.length).clamp(1, cols) + r;
+    String itemLine(int i) =>
+        row('${i.toString().padLeft(2, '0')} Test item number $i',
+            '${i * 10}.00');
     if (raster) {
-      final rows = [
+      final head = [
         if (logo != null) ReceiptRow.image(logo),
         ReceiptRow.center('iOS PRINT SPEED TEST', size: 30, bold: true),
         ReceiptRow.center(stamp, size: 22),
         ReceiptRow.rule(bold: true),
+      ];
+      final items = [
         for (var i = 1; i <= 20; i++)
           ReceiptRow.cols([
             ReceiptCell('Test item number $i', widthFraction: 0.6),
@@ -1598,23 +1609,30 @@ class PrinterService {
             ReceiptCell('${i * 10}.00',
                 align: TextAlign.right, widthFraction: 0.25),
           ]),
+      ];
+      final tail = [
         ReceiptRow.rule(bold: true),
         ReceiptRow.center('TOTAL 2100.00', size: 28, bold: true),
         ReceiptRow.center('*** END ***', size: 22),
       ];
-      return RasterLab.rowsToReceiptRaster(rows,
-          width: paperDots, compact: compact);
+      Future<List<int>> image(List<ReceiptRow> rows, {int feed = 0}) =>
+          RasterLab.rowsToReceiptRaster(rows,
+              width: paperDots,
+              encoding: encoding,
+              stripFeed: stripFeed,
+              feedLines: feed);
+      if (!textItems) return image([...head, ...items, ...tail], feed: 4);
+      return [
+        ...await image(head),
+        for (var i = 1; i <= 20; i++) ...[...itemLine(i).codeUnits, 0x0A],
+        ...await image(tail, feed: 4),
+      ];
     }
-    final cols = _profileForDots(paperDots).cols;
-    String row(String l, String r) =>
-        l + ' ' * (cols - l.length - r.length).clamp(1, cols) + r;
     final lines = [
       _centre('iOS PRINT SPEED TEST', cols),
       _centre(stamp, cols),
       '-' * cols,
-      for (var i = 1; i <= 20; i++)
-        row('${i.toString().padLeft(2, '0')} Test item number $i',
-            '${i * 10}.00'),
+      for (var i = 1; i <= 20; i++) itemLine(i),
       '-' * cols,
       row('TOTAL', '2100.00'),
       '-' * cols,
@@ -1643,6 +1661,12 @@ class PrinterService {
           await _printClassicBt(printer!, job);
         case IosPrintMethod.b:
           await _waitForIosBt();
+          // C/D/E leave the printer held by universal_ble; free it first.
+          final ble = ftp.BleDevice(deviceId: id, name: null);
+          if (await ble.isConnected) {
+            await ble.disconnect();
+            await Future.delayed(const Duration(milliseconds: 500));
+          }
           if (!await PrintBluetoothThermal.connectionStatus) {
             if (!await PrintBluetoothThermal.connect(macPrinterAddress: id)) {
               throw PrinterException('Could not connect to printer');
@@ -1694,9 +1718,21 @@ class PrinterService {
     }
     final device = ftp.BleDevice(deviceId: id, name: null);
     if (!await device.isConnected) {
-      await device.connect(timeout: const Duration(seconds: 10));
+      // A/B leave the printer held by print_bluetooth_thermal; a second
+      // central's connect to it hung until the 10 s timeout (C/D/E all
+      // failed that way). Let go of it first.
+      if (await PrintBluetoothThermal.connectionStatus) {
+        await PrintBluetoothThermal.disconnect;
+        await Future.delayed(const Duration(milliseconds: 500));
+      }
+      try {
+        await device.connect(timeout: const Duration(seconds: 10));
+      } catch (e) {
+        throw PrinterException('BLE connect: $e');
+      }
     }
-    final services = await device.discoverServices();
+    final services = await device.discoverServices().catchError(
+        (Object e) => throw PrinterException('BLE discover: $e'));
     final writable = [
       for (final s in services)
         for (final c in s.characteristics)
