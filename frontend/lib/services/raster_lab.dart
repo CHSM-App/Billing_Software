@@ -94,9 +94,10 @@ class RasterLab {
   }
 
   /// The same picture as [_gsv0] in fewer bytes, so Bluetooth keeps up with
-  /// the print head: a run of blank rows becomes one ESC J paper feed instead
-  /// of rows of white dots, and each band stops at its last inked byte
-  /// (GS v 0 prints left-aligned, so the dots stay where they were).
+  /// the print head: each band stops at its last inked byte (GS v 0 prints
+  /// left-aligned, so the dots stay where they were), and blank rows go as a
+  /// 1-byte-wide band. Not ESC J: its feed unit varies by printer, and on the
+  /// MPT-III it fed short, so the lines overlapped.
   @visibleForTesting
   static Uint8List compactGsv0(Uint8List bits, int bytesPerRow, int height,
       {int bandHeight = 256}) {
@@ -113,25 +114,19 @@ class RasterLab {
     final out = BytesBuilder();
     var y = 0;
     while (y < height) {
-      if (ink[y] == 0) {
-        var n = 0;
-        while (y < height && ink[y] == 0) {
-          n++;
-          y++;
-        }
-        for (; n > 0; n -= 255) {
-          out.add([0x1B, 0x4A, n > 255 ? 255 : n]);
-        }
-        continue;
-      }
       final y0 = y;
-      var w = 0;
-      while (y < height && ink[y] != 0 && y - y0 < band) {
+      final blank = ink[y] == 0;
+      var w = 1;
+      while (y < height && (ink[y] == 0) == blank && y - y0 < band) {
         if (ink[y] > w) w = ink[y];
         y++;
       }
       final bh = y - y0;
       out.add([0x1D, 0x76, 0x30, 0x00, w & 0xFF, w >> 8, bh & 0xFF, bh >> 8]);
+      if (blank) {
+        out.add(Uint8List(bh));
+        continue;
+      }
       for (var r = y0; r < y; r++) {
         out.add(Uint8List.sublistView(
             bits, r * bytesPerRow, r * bytesPerRow + w));
@@ -323,6 +318,8 @@ class RasterLab {
     double fontSize = 24,
     int threshold = 128,
     int bandHeight = 256,
+    // Bills always go compact: same print, far fewer bytes (see compactGsv0).
+    bool compact = true,
     List<String> fonts = const [
       'monospace',
       'NotoSansDevanagari',
@@ -333,7 +330,7 @@ class RasterLab {
     final img = await _renderRows(rows, width: width, baseSize: fontSize, fonts: fonts);
     final packed = await _pack(img, threshold: threshold);
     final out = BytesBuilder();
-    out.add(_gsv0(packed, bandHeight: bandHeight));
+    out.add(_gsv0(packed, bandHeight: bandHeight, compact: compact));
     out.add(_feed(4));
     img.dispose();
     return out.toBytes();
@@ -380,7 +377,6 @@ class RasterLab {
     double fontSize = 24,
     int threshold = 128,
     int bandHeight = 256,
-    bool compact = false,
     List<String> fontFamilies = const [
       'monospace',
       'NotoSansDevanagari',
@@ -392,7 +388,7 @@ class RasterLab {
         width: width, fontSize: fontSize, fontFamilies: fontFamilies);
     final packed = await _pack(img, threshold: threshold);
     final out = BytesBuilder();
-    out.add(_gsv0(packed, bandHeight: bandHeight, compact: compact));
+    out.add(_gsv0(packed, bandHeight: bandHeight));
     out.add(_feed(4));
     img.dispose();
     return out.toBytes();
@@ -588,9 +584,9 @@ class RasterLab {
   }) async {
     const ss = 2.0;
     final renderW = (width * ss).round();
-    // The outer border is drawn in the margin, with the content inset far
-    // enough inside it that text never touches the frame.
-    const borderW = 1.0 * ss;
+    // No outer border: its two edges put ink on every row, which left the
+    // compact encoder nothing to skip and roughly doubled what a bill sends
+    // (slow over iPhone BLE). Rules still stop this far from the paper edge.
     const borderInset = 3.0 * ss;
     const padX = 10.0 * ss;
     const gapY = 7.0 * ss;
@@ -695,7 +691,7 @@ class RasterLab {
         totalH += maxH + gapY;
       }
     }
-    // Room for the border above the first row and below the last.
+    // A little room below the last row.
     totalH += gapY;
     final bigH = totalH.ceil().clamp(1, 60000);
 
@@ -707,9 +703,7 @@ class RasterLab {
     for (var idx = 0; idx < measured.length; idx++) {
       final m = measured[idx];
       if (m.isRule) {
-        // Solid bold horizontal line. It runs all the way out to the outer
-        // border on both sides so the two meet as a proper T-junction rather
-        // than leaving the rule floating inside the frame.
+        // Solid bold horizontal line, nearly edge to edge.
         canvas.drawRect(
           Rect.fromLTWH(borderInset, snapToGrid(y, ss), renderW - borderInset * 2, m.height),
           Paint()..color = const Color(0xFF000000),
@@ -783,22 +777,6 @@ class RasterLab {
         y += m.height + gapY;
       }
     }
-
-    // Outer border around the whole receipt, drawn last so it sits on top of
-    // any full-width horizontal rule that reaches the margin. Stroke is
-    // centred on the rect, hence the half-width inset on each side.
-    canvas.drawRect(
-      Rect.fromLTWH(
-        borderInset + borderW / 2,
-        borderInset + borderW / 2,
-        renderW - borderInset * 2 - borderW,
-        bigH - borderInset * 2 - borderW,
-      ),
-      Paint()
-        ..color = const Color(0xFF000000)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = borderW,
-    );
 
     final bigImg = await rec.endRecording().toImage(renderW, bigH);
 

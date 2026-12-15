@@ -1576,31 +1576,50 @@ class PrinterService {
   // iOS print-speed test page (experiment — the real bill path is untouched)
   // -------------------------------------------------------------------------
 
-  /// A long receipt (~70 lines) for the speed test: [raster] renders it the way
-  /// bills print (GS v 0 image), otherwise plain ESC/POS text.
+  /// A 20-item bill with [logo] for the speed test: [raster] renders it the
+  /// way bills print (same renderer; [compact] picks the encoding), otherwise
+  /// plain ESC/POS text without the logo.
   Future<List<int>> buildBenchPayload(
-      {required bool raster, int paperDots = 576, bool compact = false}) async {
+      {required bool raster,
+      int paperDots = 576,
+      bool compact = true,
+      ui.Image? logo}) async {
+    final stamp = DateTime.now().toString().substring(0, 19);
+    if (raster) {
+      final rows = [
+        if (logo != null) ReceiptRow.image(logo),
+        ReceiptRow.center('iOS PRINT SPEED TEST', size: 30, bold: true),
+        ReceiptRow.center(stamp, size: 22),
+        ReceiptRow.rule(bold: true),
+        for (var i = 1; i <= 20; i++)
+          ReceiptRow.cols([
+            ReceiptCell('Test item number $i', widthFraction: 0.6),
+            const ReceiptCell('1', align: TextAlign.right, widthFraction: 0.15),
+            ReceiptCell('${i * 10}.00',
+                align: TextAlign.right, widthFraction: 0.25),
+          ]),
+        ReceiptRow.rule(bold: true),
+        ReceiptRow.center('TOTAL 2100.00', size: 28, bold: true),
+        ReceiptRow.center('*** END ***', size: 22),
+      ];
+      return RasterLab.rowsToReceiptRaster(rows,
+          width: paperDots, compact: compact);
+    }
     final cols = _profileForDots(paperDots).cols;
     String row(String l, String r) =>
         l + ' ' * (cols - l.length - r.length).clamp(1, cols) + r;
     final lines = [
       _centre('iOS PRINT SPEED TEST', cols),
-      _centre(DateTime.now().toString().substring(0, 19), cols),
+      _centre(stamp, cols),
       '-' * cols,
-      for (var i = 1; i <= 60; i++)
+      for (var i = 1; i <= 20; i++)
         row('${i.toString().padLeft(2, '0')} Test item number $i',
             '${i * 10}.00'),
       '-' * cols,
-      row('TOTAL', '18300.00'),
+      row('TOTAL', '2100.00'),
       '-' * cols,
-      _centre('If you can read this line,', cols),
-      _centre('the whole receipt arrived.', cols),
       _centre('*** END ***', cols),
     ];
-    if (raster) {
-      return RasterLab.linesToReceiptRaster(lines,
-          width: paperDots, compact: compact);
-    }
     return [
       for (final l in lines) ...[...l.codeUnits, 0x0A],
       0x0A, 0x0A, 0x0A,

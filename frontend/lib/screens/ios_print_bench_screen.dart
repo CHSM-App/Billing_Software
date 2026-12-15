@@ -1,7 +1,11 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/services.dart'
+    show Clipboard, ClipboardData, rootBundle;
 
 import '../services/printer_service.dart';
+import '../storage.dart' show getLogoBytes;
 
 /// iOS-only experiment: prints the same long receipt with different Bluetooth
 /// send methods and logs the timings, to find which one is actually faster on
@@ -16,7 +20,7 @@ class IosPrintBenchScreen extends StatefulWidget {
 class _IosPrintBenchScreenState extends State<IosPrintBenchScreen> {
   IosPrintMethod _method = IosPrintMethod.a;
   bool _raster = true;
-  bool _compact = false;
+  bool _compact = true;
   int _paperDots = 576;
   final _burst = TextEditingController(text: '16');
   final _delay = TextEditingController(text: '6');
@@ -30,6 +34,15 @@ class _IosPrintBenchScreenState extends State<IosPrintBenchScreen> {
     super.dispose();
   }
 
+  /// The shop logo, or the app logo when none is saved, so the test always
+  /// carries an image like a real bill with a logo.
+  Future<ui.Image> _logo() async {
+    final bytes = await getLogoBytes() ??
+        (await rootBundle.load('assets/logo.png')).buffer.asUint8List();
+    final codec = await ui.instantiateImageCodec(bytes, targetWidth: 600);
+    return (await codec.getNextFrame()).image;
+  }
+
   Future<void> _print() async {
     setState(() => _busy = true);
     final tag = '${_raster ? (_compact ? 'compact raster' : 'raster') : 'text'} ${_paperDots == 576 ? '80' : '58'}mm';
@@ -37,7 +50,10 @@ class _IosPrintBenchScreenState extends State<IosPrintBenchScreen> {
       final svc = PrinterService.instance;
       final bytes =
           await svc.buildBenchPayload(
-          raster: _raster, paperDots: _paperDots, compact: _compact);
+          raster: _raster,
+          paperDots: _paperDots,
+          compact: _compact,
+          logo: _raster ? await _logo() : null);
       final line = await svc.iosBenchPrint(_method, bytes,
           burst: int.tryParse(_burst.text) ?? 16,
           delayMs: int.tryParse(_delay.text) ?? 6);
@@ -92,7 +108,7 @@ class _IosPrintBenchScreenState extends State<IosPrintBenchScreen> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Compact image'),
-            subtitle: const Text('Skip blank rows and trim white space (raster only)'),
+            subtitle: const Text('How bills are now sent. Off = old full image'),
             value: _compact,
             onChanged: _raster ? (v) => setState(() => _compact = v) : null,
           ),
