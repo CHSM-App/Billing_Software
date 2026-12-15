@@ -641,6 +641,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       final cat = item.category?.trim() ?? '';
       byCat.putIfAbsent(cat, () => []).add(item);
     }
+    // A major with no sub-category at all lists its items straight under its
+    // bar — an "Other" bar would be the only group there is.
+    if (major != null && byCat.length == 1 && byCat.containsKey('')) {
+      return [
+        _CategorySection('', items,
+            major: major,
+            expanded: true,
+            headerless: true,
+            openItems: {
+              for (final it in items)
+                if (it.hasVariants && _expandedVariantItems.contains(it.id))
+                  it.id,
+            },
+            accent: accent),
+      ];
+    }
     final ordered = <String>[
       ...cats.where(byCat.containsKey),
       // Categories present on items but missing from the provider (shouldn't

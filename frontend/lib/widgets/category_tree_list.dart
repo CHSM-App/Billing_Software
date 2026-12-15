@@ -519,6 +519,14 @@ mixin CategoryTreeNav<T extends StatefulWidget> on State<T> {
     for (final item in items) {
       byCat.putIfAbsent(item.category?.trim() ?? '', () => []).add(item);
     }
+    // A major with no sub-category at all lists its items straight under its
+    // card — an "Other" card would be the only group there is.
+    if (major != null && byCat.length == 1 && byCat.containsKey('')) {
+      return [
+        TreeSection('', items,
+            major: major, accent: accent, expanded: true, headerless: true)
+      ];
+    }
     final ordered = <String>[
       ...cats.where(byCat.containsKey),
       ...byCat.keys.where((c) => c.isNotEmpty && !cats.contains(c)),
