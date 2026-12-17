@@ -8,8 +8,8 @@ import 'storage.dart';
 import 'models/models.dart' show ChargeSuggestion;
 import 'providers/connectivity_provider.dart';
 
-const String baseUrl = 'https://vittam.vengurlatech.com/api';
-// const String baseUrl = 'https://argued-beyond-transportation-protocols.trycloudflare.com/api';
+// const String baseUrl = 'https://vittam.vengurlatech.com/api';
+const String baseUrl = 'https://sir-moderate-geo-taught.trycloudflare.com/api';
 
 const String _genericApiErrorMessage = 'Something went wrong';
 
@@ -1028,6 +1028,17 @@ Future<List<dynamic>> getCreditCustomerBills(String phone) async {
       Uri.parse('$baseUrl/credit/customers/${Uri.encodeComponent(phone)}/bills')));
 }
 
+/// The customer (party) statement for one phone: { customer, opening,
+/// closing, total_debit, total_credit, rows } — bills, credit payments and
+/// returns with a running balance. [from]/[to] are YYYY-MM-DD.
+Future<Map<String, dynamic>> getCustomerStatement(String phone,
+    {required String from, required String to}) async {
+  final uri = Uri.parse(
+          '$baseUrl/credit/customers/${Uri.encodeComponent(phone)}/statement')
+      .replace(queryParameters: {'from': from, 'to': to});
+  return Map<String, dynamic>.from(_parse(await _authGet(uri)) as Map);
+}
+
 /// Lightweight outstanding-credit summary for one phone. Returns
 /// { outstanding, unpaid_count, bill_ids }. Used on the billing screen.
 Future<Map<String, dynamic>> getCreditSummary(String phone) async {
@@ -1131,22 +1142,31 @@ Future<void> deleteWarranty(String id) async {
 
 /// Marks the given credit bills paid in one settlement with [paymentMode].
 /// Returns the settled bills (with items) for building a merged receipt.
-/// Pays credit bills from the Credit tab, all in [paymentMode]. [amounts] is
-/// bill id → how much to pay on it: its whole due, or part of it (the bill
-/// stays unpaid with the rest owing). Returns the bills with their payment
-/// history.
+/// Pays credit bills from the Credit tab, all in [paymentMode]. [payments] is
+/// one entry per bill: how much to pay on it (its whole due, or part of it —
+/// the bill stays unpaid with the rest owing) and when it was paid (may be
+/// back-dated, never before the bill's date). Returns the bills with their
+/// payment history.
 Future<Map<String, dynamic>> settleCreditBills(
-    Map<String, double> amounts, String paymentMode) async {
+    List<CreditPaymentInput> payments, String paymentMode) async {
   return _parse(await _authPost(
     Uri.parse('$baseUrl/credit/settle'),
     body: jsonEncode({
       'payment_mode': paymentMode,
       'payments': [
-        for (final e in amounts.entries) {'bill_id': e.key, 'amount': e.value},
+        for (final p in payments)
+          {
+            'bill_id': p.billId,
+            'amount': p.amount,
+            'paid_at': p.paidAt.toUtc().toIso8601String(),
+          },
       ],
     }),
   ));
 }
+
+/// One bill's share of a Credit-tab payment, for [settleCreditBills].
+typedef CreditPaymentInput = ({String billId, double amount, DateTime paidAt});
 
 /// Sends ONE WhatsApp for a whole Credit-tab payment ([settlementId] from
 /// [settleCreditBills]). Same reply shape as [whatsAppBill]: `mode` 'api'

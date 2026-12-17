@@ -16,3 +16,4 @@ export 'providers/price_lists_provider.dart';
 export 'providers/warranty_provider.dart';
 export 'providers/settle_confirm_provider.dart';
 export 'providers/quotations_provider.dart';
+export 'providers/billing_layout_provider.dart';

@@ -703,6 +703,16 @@ class _SettingsContentState extends State<_SettingsContent>
                             widget.ref.watch(startPageProvider) ?? 'billing'),
                         onTap: _showStartPagePicker,
                       ),
+                      const SizedBox(height: AppSpacing.space8),
+                      _buildNavCard(
+                        context,
+                        icon: Icons.view_sidebar_outlined,
+                        iconColor: AppColors.primary,
+                        title: l10n.settingsBillingLayout,
+                        subtitle: _billingLayoutLabel(
+                            widget.ref.watch(billingLayoutProvider)),
+                        onTap: _showBillingLayoutPicker,
+                      ),
                     ],
 
                     // A cashier's own order alerts. They have no Settings
@@ -1110,6 +1120,49 @@ class _SettingsContentState extends State<_SettingsContent>
       'warranty' => l10n.navWarranty,
       _ => l10n.navBilling,
     };
+  }
+
+  String _billingLayoutLabel(String layout) => layout == 'menu'
+      ? context.l10n.billingLayoutMenu
+      : context.l10n.billingLayoutStandard;
+
+  void _showBillingLayoutPicker() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(AppRadius.large)),
+      ),
+      builder: (sheet) => Consumer(builder: (sheet, ref, _) {
+        final current = ref.watch(billingLayoutProvider);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.space16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(context.l10n.settingsBillingLayout,
+                    style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: AppSpacing.space8),
+                for (final l in const ['standard', 'menu'])
+                  ListTile(
+                    title: Text(_billingLayoutLabel(l)),
+                    trailing: l == current
+                        ? const Icon(Icons.check, color: AppColors.primary)
+                        : null,
+                    onTap: () {
+                      ref.read(billingLayoutProvider.notifier).set(l);
+                      Navigator.pop(sheet);
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      }),
+    );
   }
 
   /// Lists only the pages this user's nav actually has (same rules as

@@ -344,6 +344,49 @@ describe('credit dues', () => {
     expect(sqls().some((q) => /INSERT INTO credit_settlements/.test(q))).toBe(true);
   });
 
+  test('a back-dated paid_at is stored as the payment time and settles the bill then', async () => {
+    mockRequest.query
+      .mockResolvedValueOnce(ok([{ id: OLD_ID, bill_number: 'INV-0007', due: 500,
+        bill_date: new Date('2026-10-01T10:00:00Z') }]))
+      .mockResolvedValueOnce(ok()) // credit_settlements insert
+      .mockResolvedValueOnce(ok())
+      .mockResolvedValueOnce(ok())
+      .mockResolvedValueOnce(ok([{ id: OLD_ID, payment_mode: 'credit', additional_charges: null, due: 0 }]))
+      .mockResolvedValueOnce(ok([], 0))
+      .mockResolvedValueOnce(ok([]));
+
+    const res = await request(app)
+      .post('/api/credit/settle')
+      .set(authHeader())
+      .send({ payment_mode: 'cash', payments: [{ bill_id: OLD_ID, amount: 500, paid_at: '2026-10-05T09:30:00Z' }] });
+
+    expect(res.status).toBe(200);
+    expect(mockRequest.inputs.cp_at0).toEqual(new Date('2026-10-05T09:30:00Z'));
+    expect(sqls().some((q) => q.includes('ISNULL(@cp_at0, GETUTCDATE())'))).toBe(true);
+    expect(sqls().some((q) => q.includes('settled_at = (SELECT MAX(cp.created_at)'))).toBe(true);
+  });
+
+  test('a paid_at before the bill date is refused', async () => {
+    mockRequest.query.mockResolvedValueOnce(ok([{ id: OLD_ID, bill_number: 'INV-0007', due: 500,
+      bill_date: new Date('2026-10-01T10:00:00Z') }]));
+    const res = await request(app)
+      .post('/api/credit/settle')
+      .set(authHeader())
+      .send({ payment_mode: 'cash', payments: [{ bill_id: OLD_ID, amount: 100, paid_at: '2026-09-30T10:00:00Z' }] });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/before the bill date/);
+  });
+
+  test('a future paid_at is refused', async () => {
+    const res = await request(app)
+      .post('/api/credit/settle')
+      .set(authHeader())
+      .send({ payment_mode: 'cash', payments: [{ bill_id: OLD_ID, amount: 100,
+        paid_at: new Date(Date.now() + 3600e3).toISOString() }] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/future/);
+  });
+
   test('the older whole-bill settle pays everything owed', async () => {
     mockRequest.query
       .mockResolvedValueOnce(ok([{ id: OLD_ID, bill_number: 'INV-0007', due: 450 }]))

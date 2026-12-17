@@ -12,8 +12,10 @@ const { attachCharges } = require('../charges');
 const { BILL_ITEMS_JOIN, BILL_ITEMS_ORDER } = require('../billItemsOrder');
 const { canonicalPhone, billPhoneMatch } = require('../customers');
 const {
-  DUE, round2, parseCollections, checkCollections, recordCreditPayments, attachCreditInfo,
+  DUE, CREDIT_PART, round2, parseCollections, checkCollections, recordCreditPayments, attachCreditInfo,
 } = require('../creditPayments');
+const { parseRange } = require('./stock_reports');
+const { dateRange } = require('../dateUtils');
 
 const router = express.Router();
 
@@ -36,13 +38,14 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * owes after. [bills] are the re-read bills (with `due`); [paidNow] maps a
  * lowercased bill id to the amount just paid.
  */
-function settlementPayload(id, receiptToken, mode, bills, paidNow) {
+function settlementPayload(id, receiptToken, mode, bills, paidNow, paidAt = new Map()) {
   const lines = bills.map((b) => ({
     bill_id: b.id,
     bill_number: b.bill_number,
     bill_date: b.finalized_at || b.created_at,
     bill_total: round2(Number(b.total) - Number(b.discount_amount || 0) + Number(b.round_off || 0)),
     paid: round2(paidNow.get(String(b.id).toLowerCase()) || 0),
+    paid_at: paidAt.get(String(b.id).toLowerCase()) || null,
     due: round2(Math.max(0, Number(b.due) || 0)),
   })).filter((l) => l.paid > 0);
   return {
@@ -200,9 +203,98 @@ router.get('/customers/:phone/summary', requireAuth, async (req, res) => {
   }
 });
 
+// GET /api/credit/customers/:phone/statement?from=YYYY-MM-DD&to=YYYY-MM-DD
+// The customer (party) statement: every finalized bill, credit payment and
+// return for this phone, oldest first, with a running balance. A bill debits
+// its Net Payable and credits what was paid at billing, so a cash bill nets to
+// 0 and a credit bill adds its credit part. Opening = everything before `from`.
+// Returns { customer, from, to, opening, closing, total_debit, total_credit, rows }.
+router.get('/customers/:phone/statement', requireAuth, cashierOrOwner, async (req, res) => {
+  const phone = canonicalPhone(req.params.phone);
+  if (!phone) return res.status(400).json({ error: 'phone is required' });
+  const r = parseRange(req, res);
+  if (!r) return;
+  const { start, end } = dateRange(r.from, r.to);
+  const NET = 'b.total - b.discount_amount + ISNULL(b.round_off, 0)';
+  const OWED = `CASE WHEN b.payment_mode = 'credit' OR b.credit_amount IS NOT NULL THEN ${CREDIT_PART} ELSE 0 END`;
+  try {
+    await poolConnect;
+    const result = await pool.request()
+      .input('business_id', sql.UniqueIdentifier, req.user.business_id)
+      .input('phone',       sql.NVarChar(20),     phone)
+      .input('from_dt',     sql.DateTime2,        start)
+      .input('to_dt',       sql.DateTime2,        end)
+      .query(`
+        SET NOCOUNT ON;
+        DECLARE @bills TABLE (id UNIQUEIDENTIFIER PRIMARY KEY, bill_number NVARCHAR(50));
+        INSERT INTO @bills (id, bill_number)
+        SELECT b.id, b.bill_number FROM bills b
+        WHERE b.business_id = @business_id AND ${billPhoneMatch('@phone')} AND b.status = 'finalized';
+
+        SELECT TOP 1 b.customer_name FROM bills b JOIN @bills x ON x.id = b.id
+        WHERE b.customer_name IS NOT NULL AND b.customer_name <> ''
+        ORDER BY b.created_at DESC;
+
+        WITH L AS (
+          SELECT ISNULL(b.finalized_at, b.created_at) AS dt, 'bill' AS kind, b.id AS bill_id,
+                 b.bill_number AS ref, b.payment_mode AS mode,
+                 ${NET} AS debit, ${NET} - ${OWED} AS credit, ${OWED} AS delta,
+                 CAST(NULL AS NVARCHAR(50)) AS paid_in
+          FROM bills b JOIN @bills x ON x.id = b.id
+          UNION ALL
+          SELECT cp.created_at, 'payment', cp.bill_id, x.bill_number, cp.mode,
+                 0, cp.amount, -cp.amount, pb.bill_number
+          FROM credit_payments cp JOIN @bills x ON x.id = cp.bill_id
+          LEFT JOIN bills pb ON pb.id = cp.paid_in_bill_id
+          WHERE cp.business_id = @business_id
+          UNION ALL
+          SELECT sr.returned_at, 'return', sr.bill_id, sr.return_number, sr.refund_mode,
+                 CASE WHEN sr.refund_mode = 'credit' THEN 0 ELSE sr.total END, sr.total,
+                 CASE WHEN sr.refund_mode = 'credit' THEN -sr.total ELSE 0 END, NULL
+          FROM sales_returns sr JOIN @bills x ON x.id = sr.bill_id
+          WHERE sr.business_id = @business_id
+        )
+        SELECT 'opening' AS part, NULL AS dt, NULL AS kind, NULL AS bill_id, NULL AS ref, NULL AS mode,
+               NULL AS debit, NULL AS credit, ISNULL(SUM(delta), 0) AS delta, NULL AS paid_in
+        FROM L WHERE dt < @from_dt
+        UNION ALL
+        SELECT 'row', L.dt, L.kind, L.bill_id, L.ref, L.mode, L.debit, L.credit, L.delta, L.paid_in
+        FROM L WHERE L.dt >= @from_dt AND L.dt < @to_dt
+        ORDER BY part, dt, ref;
+      `);
+    const [nameSet, ledger] = result.recordsets;
+    const opening = round2((ledger.find((x) => x.part === 'opening') || {}).delta || 0);
+    let balance = opening;
+    let totalDebit = 0;
+    let totalCredit = 0;
+    const rows = ledger.filter((x) => x.part === 'row').map((x) => {
+      balance = round2(balance + Number(x.delta));
+      totalDebit += Number(x.debit);
+      totalCredit += Number(x.credit);
+      return {
+        date: x.dt, kind: x.kind, bill_id: x.bill_id, ref: x.ref, mode: x.mode,
+        paid_in: x.paid_in || null, debit: round2(x.debit), credit: round2(x.credit), balance,
+      };
+    });
+    return res.json({
+      customer: { name: nameSet[0]?.customer_name || null, phone },
+      from: r.from,
+      to: r.to,
+      opening,
+      closing: balance,
+      total_debit: round2(totalDebit),
+      total_credit: round2(totalCredit),
+      rows,
+    });
+  } catch (err) {
+    logger.error({ err }, 'customer statement error');
+    return res.status(500).json({ error: 'Failed to load statement' });
+  }
+});
+
 // POST /api/credit/settle
 // Pays credit bills from the Credit tab, in full or in part, in one mode.
-// Body: { payments: [{ bill_id, amount }], payment_mode } — or the older
+// Body: { payments: [{ bill_id, amount, paid_at? }], payment_mode } — or the older
 // { bill_ids: [...], payment_mode }, which pays each bill everything it owes.
 // A bill paid down to 0 is settled (payment_status 'paid'); a part payment
 // leaves it unpaid with less owing. All or nothing. Returns the bills with
@@ -242,6 +334,7 @@ router.post('/settle', requireAuth, cashierOrOwner, async (req, res) => {
     const settlementId = crypto.randomUUID();
     const receiptToken = generateReceiptToken();
     let paidNow;
+    let paidAtById;
     try {
       // Locks the bills and checks no amount exceeds what is owed. A bill that
       // is already paid, voided or another shop's fails the whole batch.
@@ -251,6 +344,7 @@ router.post('/settle', requireAuth, cashierOrOwner, async (req, res) => {
         return res.status(409).json({ error: checked.error });
       }
       paidNow = new Map(checked.list.map((p) => [p.bill_id.toLowerCase(), p.amount]));
+      paidAtById = new Map(checked.list.map((p) => [p.bill_id.toLowerCase(), p.paid_at]));
       // The customer is the bills' customer — all of a Credit-tab customer's
       // bills share one (canonical) phone, so the first bill's details do.
       await transaction.request()
@@ -268,7 +362,7 @@ router.post('/settle', requireAuth, cashierOrOwner, async (req, res) => {
           FROM bills b WHERE b.id = @first_bill AND b.business_id = @business_id
         `);
       await recordCreditPayments(transaction, req.user.business_id,
-        checked.list.map((p) => ({ bill_id: p.bill_id, mode: payment_mode, amount: p.amount })),
+        checked.list.map((p) => ({ bill_id: p.bill_id, mode: payment_mode, amount: p.amount, paid_at: p.paid_at })),
         null, settlementId);
       await transaction.commit();
     } catch (inner) {
@@ -317,7 +411,7 @@ router.post('/settle', requireAuth, cashierOrOwner, async (req, res) => {
       success: true,
       bills: billsResult.recordset,
       settlement: settlementPayload(settlementId, receiptToken, payment_mode,
-        billsResult.recordset, paidNow),
+        billsResult.recordset, paidNow, paidAtById),
     });
   } catch (err) {
     logger.error({ err }, 'credit settle error');

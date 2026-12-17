@@ -2120,6 +2120,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String creditBillTotal(String amount) {
+    return 'Bill $amount';
+  }
+
+  @override
   String get billingTotalPaid => 'Total';
 
   @override
@@ -2137,6 +2142,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String creditAmountMax(String amount) {
     return 'Max $amount';
   }
+
+  @override
+  String get creditAmountReceived => 'Amount received';
+
+  @override
+  String get creditPaidFull => 'Full';
+
+  @override
+  String get creditNotPaid => 'Not paid';
+
+  @override
+  String creditPartialLeft(String amount) {
+    return 'Partial · $amount left';
+  }
+
+  @override
+  String creditPaidOn(String date) {
+    return 'Paid on $date';
+  }
+
+  @override
+  String get customerStatement => 'Statement';
 
   @override
   String billingPrevDueTooMuch(String number, String amount) {
@@ -4944,4 +4971,37 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get printersAddPrinter => 'Add printer';
+
+  @override
+  String get settingsBillingLayout => 'Billing screen layout';
+
+  @override
+  String get billingLayoutStandard => 'Standard';
+
+  @override
+  String get billingLayoutMenu => 'Menu View';
+
+  @override
+  String get menuViewSearch => 'Search..';
+
+  @override
+  String get menuViewClear => 'CLEAR';
+
+  @override
+  String get menuViewAll => 'All';
+
+  @override
+  String get menuViewUncategorized => 'Uncategorized';
+
+  @override
+  String get menuViewOutOfStock => 'Out of stock';
+
+  @override
+  String get menuViewNoItemsInCategory => 'No items in this category';
+
+  @override
+  String get menuViewNoResults => 'No results found';
+
+  @override
+  String get menuViewCheckout => 'View Bill / Checkout';
 }

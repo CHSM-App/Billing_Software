@@ -51,7 +51,18 @@ function parseCollections(raw) {
     if (!Number.isFinite(amount) || amount <= 0) {
       return { error: 'Each collected amount must be greater than 0' };
     }
-    list.push({ bill_id: billId, amount });
+    // Optional back-dated paid time (Credit tab); absent = now.
+    let paidAt = null;
+    if (c.paid_at != null) {
+      paidAt = new Date(c.paid_at);
+      if (typeof c.paid_at !== 'string' || Number.isNaN(paidAt.getTime())) {
+        return { error: 'paid_at must be a valid date' };
+      }
+      if (paidAt.getTime() > Date.now() + 5 * 60 * 1000) {
+        return { error: 'Paid date cannot be in the future' };
+      }
+    }
+    list.push({ bill_id: billId, amount, paid_at: paidAt });
   }
   return { list };
 }
@@ -70,7 +81,7 @@ async function checkCollections(request, businessId, collections) {
     return `@cp_id${i}`;
   });
   const result = await request.query(`
-    SELECT b.id, b.bill_number, ${DUE} AS due
+    SELECT b.id, b.bill_number, ISNULL(b.finalized_at, b.created_at) AS bill_date, ${DUE} AS due
     FROM bills b WITH (UPDLOCK, ROWLOCK)
     WHERE b.business_id = @cp_business_id
       AND b.id IN (${names.join(',')})
@@ -86,6 +97,9 @@ async function checkCollections(request, businessId, collections) {
     const amount = c.amount == null ? due : c.amount;
     if (amount > due + 0.005) {
       return { error: `Bill ${bill.bill_number} owes ₹${due.toFixed(2)} — less than ₹${amount.toFixed(2)}` };
+    }
+    if (c.paid_at && c.paid_at < new Date(bill.bill_date)) {
+      return { error: `Bill ${bill.bill_number}: paid date can't be before the bill date` };
     }
     if (amount > 0) list.push({ ...c, amount, bill_number: bill.bill_number });
   }
@@ -148,11 +162,12 @@ async function recordCreditPayments(transaction, businessId, rows, paidInBillId,
     ins
       .input(`cp_bill${i}`, sql.UniqueIdentifier, r.bill_id)
       .input(`cp_mode${i}`, sql.NVarChar(20), r.mode)
-      .input(`cp_amount${i}`, sql.Decimal(10, 2), r.amount);
-    return `(@cp_business_id, @cp_bill${i}, @cp_paid_in, @cp_mode${i}, @cp_amount${i}${settlementId ? ', @cp_settlement' : ''})`;
+      .input(`cp_amount${i}`, sql.Decimal(10, 2), r.amount)
+      .input(`cp_at${i}`, sql.DateTime2, r.paid_at || null);
+    return `(@cp_business_id, @cp_bill${i}, @cp_paid_in, @cp_mode${i}, @cp_amount${i}, ISNULL(@cp_at${i}, GETUTCDATE())${settlementId ? ', @cp_settlement' : ''})`;
   });
   await ins.query(`
-    INSERT INTO credit_payments (business_id, bill_id, paid_in_bill_id, mode, amount${settlementId ? ', settlement_id' : ''})
+    INSERT INTO credit_payments (business_id, bill_id, paid_in_bill_id, mode, amount, created_at${settlementId ? ', settlement_id' : ''})
     VALUES ${values.join(', ')}
   `);
 
@@ -167,7 +182,8 @@ async function recordCreditPayments(transaction, businessId, rows, paidInBillId,
   await up.query(`
     UPDATE b
     SET payment_status = 'paid',
-        settled_at = GETUTCDATE(),
+        -- When the last payment was made (may be back-dated from the Credit tab).
+        settled_at = (SELECT MAX(cp.created_at) FROM credit_payments cp WHERE cp.bill_id = b.id),
         settled_payment_mode = (
           SELECT CASE WHEN COUNT(DISTINCT cp.mode) = 1 THEN MIN(cp.mode) ELSE 'split' END
           FROM credit_payments cp WHERE cp.bill_id = b.id)

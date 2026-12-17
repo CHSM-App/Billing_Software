@@ -49,6 +49,8 @@ import '../widgets/category_sheet.dart'
         SubCategoryCard,
         TreeRail;
 
+part 'home_menu_view.dart';
+
 extension _StringEx on String {
   String? get nullIfEmpty => isEmpty ? null : this;
 }
@@ -325,6 +327,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   static final _cartWidthDefault = isWindows ? 640.0 : 360.0;
   final _cartWidth = ValueNotifier<double>(_cartWidthDefault);
   final _resizingCart = ValueNotifier<bool>(false);
+  // Billing layout setting: Menu View swaps the item list for _MenuViewPanel.
+  // Read once per build so the panel builders (some run inside Consumers)
+  // don't each watch it.
+  bool _menuLayout = false;
 
   @override
   void initState() {
@@ -4435,6 +4441,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final businessName = ref.watch(businessNameProvider);
     final userName = ref.watch(userNameProvider);
     final isWide = MediaQuery.of(context).size.width >= 720;
+    _menuLayout = ref.watch(billingLayoutProvider) == 'menu';
 
     // The discount is relative to the subtotal, so it has to be re-derived
     // whenever the cart moves — adding a line or changing a quantity. Listening
@@ -4585,7 +4592,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return ShellAppBar(
       automaticallyImplyLeading: isPushed,
       // Windows: name, then the always-open capsule search (up to 420px).
-      title: !isWindows
+      title: !isWindows || _menuLayout
           ? title
           : Row(children: [
               ConstrainedBox(
@@ -4602,7 +4609,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ),
             ]),
       actions: [
-        if (!isWindows)
+        if (!isWindows && !_menuLayout)
         Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -4616,8 +4623,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 // off the right edge. Reserve room for the search toggle
                 // (48 + 4 gap + padding) and, when the screen was pushed, the
                 // back arrow too — those share the bar with the field.
+                // +40 for the layout toggle beside the search icon.
                 final maxWidth =
-                    (barWidth - (isPushed ? 136 : 80)).clamp(0.0, barWidth);
+                    (barWidth - (isPushed ? 176 : 120)).clamp(0.0, barWidth);
                 return SizedBox(
                   width: _searchAnim.value * maxWidth,
                   // Fixed height keeps the expanded field within the toolbar so
@@ -4687,6 +4695,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             ),
             const SizedBox(width: 4),
           ],
+        ),
+        // Standard ↔ Menu View. Only the item panel swaps; the cart is
+        // untouched.
+        IconButton(
+          tooltip: _menuLayout
+              ? l10n.billingLayoutStandard
+              : l10n.billingLayoutMenu,
+          icon: Icon(
+              _menuLayout
+                  ? Icons.view_list_outlined
+                  : Icons.view_sidebar_outlined,
+              size: 20),
+          color: AppColors.textSecondary,
+          constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+          padding: EdgeInsets.zero,
+          onPressed: () {
+            if (_searchExpanded) {
+              setState(() => _searchExpanded = false);
+              _searchAnimCtrl.reverse();
+            }
+            ref
+                .read(billingLayoutProvider.notifier)
+                .set(_menuLayout ? 'standard' : 'menu');
+          },
         ),
       ],
     );
@@ -4774,8 +4806,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           _buildItemsPanel(),
           // Park-order + Cart row. Shown whenever the cart has items — for
           // tables it saves a table draft; on the standalone billing page it
-          // saves a table-less "open order" everyone can create.
-          if (count > 0)
+          // saves a table-less "open order" everyone can create. Menu View
+          // has its own checkout bar (parking is in the cart sheet there).
+          if (count > 0 && !_menuLayout)
             ValueListenableBuilder<bool>(
               valueListenable: AppBottomNavBar.shown,
               builder: (context, navShown, row) => AnimatedPositioned(
@@ -4913,6 +4946,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // ---------------------------------------------------------------------------
 
   Widget _buildItemsPanel() {
+    // Menu View has its own search row, so the app bar stays put over it.
+    if (_menuLayout) return _MenuViewPanel(host: this);
     // The list's scrolls carry and settle the app bar's fold.
     return NotificationListener<ScrollNotification>(
       onNotification: _header.onScroll,
@@ -5087,68 +5122,80 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           _twoColumns = box.maxWidth >= 720;
           return withStrip(RefreshIndicator(
             onRefresh: refresh,
-            child: _ExcelItemTable(
-              tree: tree,
-              cart: cart,
-              controller: _itemsScrollCtrl,
-              physics: _header.physics,
-              twoColumns: _twoColumns,
-              onToggleMajor: _toggleMajor,
-              onToggleSection: _toggleCategory,
-              // A variant parent can't map one stepper to several sizes, so
-              // every qty action on it (+/−/set/tap) unfolds its size rows in
-              // place instead; the size rows carry the real steppers.
-              onAdd: (item) {
-                if (item.hasVariants) {
-                  _toggleVariantItem(item);
-                } else {
-                  _addItemAsking(item, null);
-                }
-              },
-              onDecrement: (item) {
-                if (item.hasVariants) {
-                  _toggleVariantItem(item);
-                } else {
-                  ref
-                      .read(cartProvider.notifier)
-                      .changeQty(CartNotifier.keyFor(item.id), -1);
-                }
-              },
-              onIncrement: (item) {
-                if (item.hasVariants) {
-                  _toggleVariantItem(item);
-                } else {
-                  final key = CartNotifier.keyFor(item.id);
-                  _cartChange(key,
-                      () => ref.read(cartProvider.notifier).changeQty(key, 1));
-                }
-              },
-              onSetQty: (item, qty) {
-                if (item.hasVariants) {
-                  _toggleVariantItem(item);
-                } else {
-                  final key = CartNotifier.keyFor(item.id);
-                  _cartChange(key,
-                      () => ref.read(cartProvider.notifier).setQty(key, qty));
-                }
-              },
-              onVariantAdd: (item, v) => _addItemAsking(item, v),
-              onVariantDelta: (item, v, delta) => _cartChange(
-                  CartNotifier.keyFor(item.id, v.id),
-                  () => ref
-                      .read(cartProvider.notifier)
-                      .changeQty(CartNotifier.keyFor(item.id, v.id), delta)),
-              onVariantSetQty: (item, v, qty) => _cartChange(
-                  CartNotifier.keyFor(item.id, v.id),
-                  () => ref
-                      .read(cartProvider.notifier)
-                      .setQty(CartNotifier.keyFor(item.id, v.id), qty)),
-            ),
+            child: _itemTable(tree, cart, _header.physics,
+                // A variant parent can't map one stepper to several sizes, so
+                // every qty action on it (+/−/set/tap) unfolds its size rows
+                // in place instead; the size rows carry the real steppers.
+                onVariantAdd: _toggleVariantItem,
+                onVariantRemove: _toggleVariantItem),
           ));
           });
         },
       );
     });
+  }
+
+  /// The item table both billing layouts render. [onVariantAdd] /
+  /// [onVariantRemove] are what +/tap/set and − do on a variant PARENT row:
+  /// Standard unfolds its size rows, Menu View opens the size picker.
+  Widget _itemTable(
+      List<_MajorSection> tree, List<CartEntry> cart, ScrollPhysics physics,
+      {required void Function(Item) onVariantAdd,
+      required void Function(Item) onVariantRemove}) {
+    return _ExcelItemTable(
+      tree: tree,
+      cart: cart,
+      controller: _itemsScrollCtrl,
+      physics: physics,
+      twoColumns: _twoColumns,
+      onToggleMajor: _toggleMajor,
+      onToggleSection: _toggleCategory,
+      onAdd: (item) {
+        if (item.hasVariants) {
+          onVariantAdd(item);
+        } else {
+          _addItemAsking(item, null);
+        }
+      },
+      onDecrement: (item) {
+        if (item.hasVariants) {
+          onVariantRemove(item);
+        } else {
+          ref
+              .read(cartProvider.notifier)
+              .changeQty(CartNotifier.keyFor(item.id), -1);
+        }
+      },
+      onIncrement: (item) {
+        if (item.hasVariants) {
+          onVariantAdd(item);
+        } else {
+          final key = CartNotifier.keyFor(item.id);
+          _cartChange(
+              key, () => ref.read(cartProvider.notifier).changeQty(key, 1));
+        }
+      },
+      onSetQty: (item, qty) {
+        if (item.hasVariants) {
+          onVariantAdd(item);
+        } else {
+          final key = CartNotifier.keyFor(item.id);
+          _cartChange(
+              key, () => ref.read(cartProvider.notifier).setQty(key, qty));
+        }
+      },
+      onVariantAdd: (item, v) => _addItemAsking(item, v),
+      onVariantDelta: (item, v, delta) => _cartChange(
+          CartNotifier.keyFor(item.id, v.id),
+          () => ref
+              .read(cartProvider.notifier)
+              .changeQty(CartNotifier.keyFor(item.id, v.id), delta)),
+      onVariantSetQty: (item, v, qty) => _cartChange(
+          CartNotifier.keyFor(item.id, v.id),
+          () => ref
+              .read(cartProvider.notifier)
+              .setQty(CartNotifier.keyFor(item.id, v.id), qty)),
+    );
   }
 
  

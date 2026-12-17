@@ -15,6 +15,7 @@ import '../storage.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_widgets.dart';
 import '../widgets/shell_app_bar.dart';
+import 'customer_statement_screen.dart';
 
 /// Shows one credit customer's unpaid bills. The cashier/owner selects one or
 /// more, then settles them (marks paid with a payment mode) and prints or
@@ -69,9 +70,8 @@ class _CreditCustomerBillsScreenState
     }
   }
 
-  double get _selectedTotal => _bills
-      .where((b) => _selected.contains(b.id))
-      .fold(0.0, (s, b) => s + b.amountDue);
+  double get _selectedTotal =>
+      _selectedBills.fold(0.0, (s, b) => s + b.amountDue);
 
   void _toggle(String id) {
     setState(() {
@@ -91,8 +91,11 @@ class _CreditCustomerBillsScreenState
     });
   }
 
-  List<Bill> get _selectedBills =>
-      _bills.where((b) => _selected.contains(b.id)).toList();
+  /// The ticked bills — or every bill when none is ticked, so the cashier can
+  /// just enter the amount and let it clear the oldest first.
+  List<Bill> get _selectedBills => _selected.isEmpty
+      ? _bills
+      : _bills.where((b) => _selected.contains(b.id)).toList();
 
   // ── Settlement sheet ────────────────────────────────────────────────────────
 
@@ -100,11 +103,7 @@ class _CreditCustomerBillsScreenState
   /// checkout. It lists the merged (read-only) items and total, lets the user
   /// pick the payment mode, then settle with an optional Print / WhatsApp.
   Future<void> _openSettlementSheet() async {
-    final l10n = context.l10n;
-    if (_selected.isEmpty) {
-      _showSnack(l10n.creditSelectAtLeastOne, isError: true);
-      return;
-    }
+    if (_bills.isEmpty) return;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -114,22 +113,22 @@ class _CreditCustomerBillsScreenState
       ),
       builder: (_) => _SettlementSheet(
         bills: _selectedBills,
-        onConfirm: (mode, action, amounts) =>
-            _confirmSettlement(mode, action, amounts),
+        onConfirm: (mode, action, payments) =>
+            _confirmSettlement(mode, action, payments),
       ),
     );
   }
 
-  /// Pays [amounts] (bill id → amount: its whole due, or part of it) in
+  /// Pays [payments] (per bill: its whole due or part of it, and when) in
   /// [mode], then performs [action] (print / whatsapp). Closes the sheet and
   /// this screen on success.
-  Future<void> _confirmSettlement(
-      String mode, _SettleAction action, Map<String, double> amounts) async {
+  Future<void> _confirmSettlement(String mode, _SettleAction action,
+      List<CreditPaymentInput> payments) async {
     final l10n = context.l10n;
 
     setState(() => _busy = true);
     try {
-      final res = await settleCreditBills(amounts, mode);
+      final res = await settleCreditBills(payments, mode);
       if (!mounted) return;
       // The one Payment Receipt for this payment: every bill paid, what was
       // paid on each now and what each still owes.
@@ -273,6 +272,16 @@ class _CreditCustomerBillsScreenState
         ShellAppBar(
           title: Text(name),
           actions: [
+            IconButton(
+              icon: const Icon(Icons.receipt_long_outlined),
+              tooltip: l10n.customerStatement,
+              onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => CustomerStatementScreen(
+                          phone: widget.customer.customerPhone,
+                          name: widget.customer.customerName))),
+            ),
             if (_bills.isNotEmpty)
               TextButton(
                 onPressed: _toggleAll,
@@ -392,7 +401,7 @@ class _CreditCustomerBillsScreenState
                 width: double.infinity,
                 child: ElevatedButton.icon(
                   onPressed:
-                      (_busy || _selected.isEmpty) ? null : _openSettlementSheet,
+                      (_busy || _bills.isEmpty) ? null : _openSettlementSheet,
                   icon: _busy
                       ? const SizedBox(
                           width: 16,
@@ -424,11 +433,27 @@ enum _SettleAction { print, whatsapp }
 /// The settlement sheet — the credit equivalent of the billing checkout.
 /// Shows the merged items (read-only), the total and a payment-mode selector,
 /// then settles via Print / WhatsApp / plain Confirm. Items are NOT editable.
+/// Splits [amount] over [bills] oldest first: each bill takes what it owes
+/// until the money runs out, so the last one reached may be paid in part.
+/// Returns bill id → share (0 for bills the money does not reach).
+@visibleForTesting
+Map<String, double> allocateOldestFirst(List<Bill> bills, double amount) {
+  final sorted = [...bills]..sort((a, b) => a.billDate.compareTo(b.billDate));
+  var left = amount;
+  final out = <String, double>{};
+  for (final b in sorted) {
+    final share = left <= 0.004 ? 0.0 : (left < b.amountDue ? left : b.amountDue);
+    out[b.id] = double.parse(share.toStringAsFixed(2));
+    left = double.parse((left - share).toStringAsFixed(2));
+  }
+  return out;
+}
+
 class _SettlementSheet extends StatefulWidget {
   final List<Bill> bills;
-  /// [amounts] — bill id → what is being paid on it now.
-  final Future<void> Function(
-      String mode, _SettleAction action, Map<String, double> amounts) onConfirm;
+  /// [payments] — per bill reached: what is paid on it now, and when.
+  final Future<void> Function(String mode, _SettleAction action,
+      List<CreditPaymentInput> payments) onConfirm;
 
   const _SettlementSheet({required this.bills, required this.onConfirm});
 
@@ -440,48 +465,72 @@ class _SettlementSheetState extends State<_SettlementSheet> {
   String _mode = 'cash';
   bool _busy = false;
   final _dateFmt = DateFormat('dd MMM yyyy, hh:mm a');
-  // How much is paid on each bill now: everything it owes by default, or the
-  // part the cashier types — the rest stays owing.
-  late final Map<String, TextEditingController> _amounts = {
-    for (final b in widget.bills)
-      b.id: TextEditingController(text: b.amountDue.toStringAsFixed(2))
-        ..addListener(() => setState(() {})),
-  };
+  // Oldest first — the order the amount clears them in.
+  late final List<Bill> _bills = [...widget.bills]
+    ..sort((a, b) => a.billDate.compareTo(b.billDate));
+  late final double _totalDue =
+      double.parse(_bills.fold(0.0, (s, b) => s + b.amountDue).toStringAsFixed(2));
+  // The one amount the customer handed over; everything owed by default.
+  late final TextEditingController _amount =
+      TextEditingController(text: _totalDue.toStringAsFixed(2))
+        ..addListener(() => setState(() {}));
+  // When each bill was paid: now unless the cashier back-dates it (never
+  // before the bill's own date).
+  final Map<String, DateTime> _paidAt = {};
 
   @override
   void dispose() {
-    for (final c in _amounts.values) {
-      c.dispose();
-    }
+    _amount.dispose();
     super.dispose();
   }
 
-  /// What the cashier typed for [bill], as entered (never below 0). It is NOT
-  /// lowered to what the bill owes: doing that silently paid less than the
-  /// cashier asked for — an amount over the due is refused instead
-  /// ([_tooMuch]), the same rule the server enforces.
-  double _amountFor(Bill bill) {
-    final v = double.tryParse(_amounts[bill.id]!.text.trim()) ?? 0.0;
+  /// The amount as typed (never below 0). Not lowered to what is owed — more
+  /// than that is refused instead ([_tooMuch]).
+  double get _entered {
+    final v = double.tryParse(_amount.text.trim()) ?? 0.0;
     return double.parse((v < 0 ? 0 : v).toStringAsFixed(2));
   }
 
-  bool _tooMuch(Bill bill) => _amountFor(bill) > bill.amountDue + 0.004;
+  bool get _tooMuch => _entered > _totalDue + 0.004;
 
-  bool get _anyTooMuch => widget.bills.any(_tooMuch);
+  Map<String, double> get _shares => allocateOldestFirst(_bills, _entered);
 
-  double get _total =>
-      widget.bills.fold(0.0, (s, b) => s + _amountFor(b));
+  DateTime _paidAtFor(Bill bill) => _paidAt[bill.id] ?? DateTime.now();
+
+  /// Date, then time, picker for when [bill] was paid: from the bill's date
+  /// up to now. A time that lands before the bill is pulled up to it.
+  Future<void> _pickPaidAt(Bill bill) async {
+    final billDate = bill.billDate.toLocal();
+    final now = DateTime.now();
+    final current = _paidAtFor(bill);
+    final day = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(billDate.year, billDate.month, billDate.day),
+      lastDate: now,
+    );
+    if (day == null || !mounted) return;
+    final time = await showTimePicker(
+        context: context, initialTime: TimeOfDay.fromDateTime(current));
+    if (time == null || !mounted) return;
+    var picked = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+    if (picked.isBefore(billDate)) picked = billDate;
+    if (picked.isAfter(now)) picked = now;
+    setState(() => _paidAt[bill.id] = picked);
+  }
 
   Future<void> _run(_SettleAction action) async {
-    if (_anyTooMuch) return;
-    final amounts = {
-      for (final b in widget.bills)
-        if (_amountFor(b) > 0.004) b.id: _amountFor(b),
-    };
-    if (amounts.isEmpty) return;
+    if (_tooMuch) return;
+    final shares = _shares;
+    final payments = <CreditPaymentInput>[
+      for (final b in _bills)
+        if (shares[b.id]! > 0.004)
+          (billId: b.id, amount: shares[b.id]!, paidAt: _paidAtFor(b)),
+    ];
+    if (payments.isEmpty) return;
     setState(() => _busy = true);
     try {
-      await widget.onConfirm(_mode, action, amounts);
+      await widget.onConfirm(_mode, action, payments);
     } finally {
       // The parent closes this sheet on success; if it's still mounted the
       // settlement failed, so re-enable the buttons.
@@ -491,16 +540,25 @@ class _SettlementSheetState extends State<_SettlementSheet> {
 
   /// One bill in the read-only summary: bill number + date heading, then its
   /// items listed below.
-  Widget _buildBillGroup(Bill bill) {
+  Widget _buildBillGroup(Bill bill, double share) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
-    return Padding(
+    final reached = share > 0.004;
+    final left = bill.amountDue - share;
+    final status = !reached
+        ? l10n.creditNotPaid
+        : left > 0.004
+            ? l10n.creditPartialLeft('₹${left.toStringAsFixed(2)}')
+            : l10n.creditPaidFull;
+    return Opacity(
+      opacity: reached ? 1 : 0.5,
+      child: Padding(
       padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.space12, vertical: AppSpacing.space8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Heading: bill number + date, and how much to pay on it now.
+          // Heading: bill number + date, and its share of the amount.
           Row(
             children: [
               Expanded(
@@ -512,38 +570,44 @@ class _SettlementSheetState extends State<_SettlementSheet> {
                             ?.copyWith(fontWeight: FontWeight.w700)),
                     Text(
                         '${_dateFmt.format(bill.billDate.toLocal())} · '
+                        '${l10n.creditBillTotal('₹${bill.grandTotal.toStringAsFixed(2)}')} · '
                         '${l10n.billingPrevDueOwes('₹${bill.amountDue.toStringAsFixed(2)}')}',
                         style: theme.textTheme.labelSmall
                             ?.copyWith(color: AppColors.textSecondary)),
                   ],
                 ),
               ),
-              SizedBox(
-                width: 110,
-                child: TextField(
-                  controller: _amounts[bill.id],
-                  enabled: !_busy,
-                  textAlign: TextAlign.right,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(
-                        RegExp(r'^\d*\.?\d{0,2}')),
-                  ],
-                  decoration: InputDecoration(
-                    isDense: true,
-                    labelText: l10n.creditCollectAmount,
-                    prefixText: '₹ ',
-                    errorMaxLines: 2,
-                    errorText: _tooMuch(bill)
-                        ? l10n.creditAmountMax(
-                            '₹${bill.amountDue.toStringAsFixed(2)}')
-                        : null,
-                  ),
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text('₹${share.toStringAsFixed(2)}',
+                      style: theme.textTheme.bodyMedium
+                          ?.copyWith(fontWeight: FontWeight.w700)),
+                  Text(status,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                          color: !reached
+                              ? AppColors.textSecondary
+                              : left > 0.004
+                                  ? AppColors.warning
+                                  : AppColors.success)),
+                ],
               ),
             ],
           ),
+          // When this bill was paid — editable, never before the bill.
+          if (reached)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _busy ? null : () => _pickPaidAt(bill),
+                style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact),
+                icon: const Icon(Icons.event_outlined, size: 16),
+                label: Text(l10n.creditPaidOn(
+                    _dateFmt.format(_paidAtFor(bill)))),
+              ),
+            ),
           const SizedBox(height: AppSpacing.space4),
           // Paid on it so far — "Paid in Bill 0012 · Cash  ₹300".
           for (final p in bill.creditPayments)
@@ -592,12 +656,14 @@ class _SettlementSheetState extends State<_SettlementSheet> {
           }),
         ],
       ),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final shares = _shares;
 
     return SafeArea(
       top: false,
@@ -643,11 +709,31 @@ class _SettlementSheetState extends State<_SettlementSheet> {
                   shrinkWrap: true,
                   padding: const EdgeInsets.symmetric(
                       vertical: AppSpacing.space4),
-                  itemCount: widget.bills.length,
+                  itemCount: _bills.length,
                   separatorBuilder: (_, __) =>
                       const Divider(height: 1, thickness: 1),
-                  itemBuilder: (_, i) => _buildBillGroup(widget.bills[i]),
+                  itemBuilder: (_, i) =>
+                      _buildBillGroup(_bills[i], shares[_bills[i].id]!),
                 ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.space12),
+
+            // The one amount the customer paid — cleared oldest bill first.
+            TextField(
+              controller: _amount,
+              enabled: !_busy,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+              ],
+              decoration: InputDecoration(
+                labelText: l10n.creditAmountReceived,
+                prefixText: '₹ ',
+                errorText: _tooMuch
+                    ? l10n.creditAmountMax('₹${_totalDue.toStringAsFixed(2)}')
+                    : null,
               ),
             ),
             const SizedBox(height: AppSpacing.space12),
@@ -661,7 +747,7 @@ class _SettlementSheetState extends State<_SettlementSheet> {
                         .titleMedium
                         ?.copyWith(fontWeight: FontWeight.w700)),
                 const Spacer(),
-                Text('₹${_total.toStringAsFixed(2)}',
+                Text('₹${_entered.toStringAsFixed(2)}',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                         color: AppColors.primary)),
@@ -702,7 +788,7 @@ class _SettlementSheetState extends State<_SettlementSheet> {
                 children: [
                   Expanded(
                     child: ElevatedButton.icon(
-                      onPressed: _anyTooMuch ? null : () => _run(_SettleAction.whatsapp),
+                      onPressed: _tooMuch ? null : () => _run(_SettleAction.whatsapp),
                       icon: const Icon(Icons.chat_outlined, size: 18),
                       label: Text(l10n.creditSendWhatsapp),
                       style: ElevatedButton.styleFrom(
@@ -716,7 +802,7 @@ class _SettlementSheetState extends State<_SettlementSheet> {
                   const SizedBox(width: AppSpacing.space8),
                   Expanded(
                     child: ElevatedButton.icon(
-                      onPressed: _anyTooMuch ? null : () => _run(_SettleAction.print),
+                      onPressed: _tooMuch ? null : () => _run(_SettleAction.print),
                       icon: const Icon(Icons.print_outlined, size: 18),
                       label: Text(l10n.creditPrint),
                       style: ElevatedButton.styleFrom(

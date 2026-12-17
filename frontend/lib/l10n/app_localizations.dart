@@ -3824,6 +3824,12 @@ abstract class AppLocalizations {
   /// **'owes {amount}'**
   String billingPrevDueOwes(String amount);
 
+  /// A credit bill's full amount, before what it still owes.
+  ///
+  /// In en, this message translates to:
+  /// **'Bill {amount}'**
+  String creditBillTotal(String amount);
+
   /// No description provided for @billingTotalPaid.
   ///
   /// In en, this message translates to:
@@ -3853,6 +3859,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Max {amount}'**
   String creditAmountMax(String amount);
+
+  /// No description provided for @creditAmountReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount received'**
+  String get creditAmountReceived;
+
+  /// No description provided for @creditPaidFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Full'**
+  String get creditPaidFull;
+
+  /// No description provided for @creditNotPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Not paid'**
+  String get creditNotPaid;
+
+  /// Under a bill's share when the amount covers it only in part.
+  ///
+  /// In en, this message translates to:
+  /// **'Partial · {amount} left'**
+  String creditPartialLeft(String amount);
+
+  /// Tap to change when this credit bill was paid.
+  ///
+  /// In en, this message translates to:
+  /// **'Paid on {date}'**
+  String creditPaidOn(String date);
+
+  /// No description provided for @customerStatement.
+  ///
+  /// In en, this message translates to:
+  /// **'Statement'**
+  String get customerStatement;
 
   /// No description provided for @billingPrevDueTooMuch.
   ///
@@ -8673,6 +8715,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add printer'**
   String get printersAddPrinter;
+
+  /// No description provided for @settingsBillingLayout.
+  ///
+  /// In en, this message translates to:
+  /// **'Billing screen layout'**
+  String get settingsBillingLayout;
+
+  /// No description provided for @billingLayoutStandard.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard'**
+  String get billingLayoutStandard;
+
+  /// No description provided for @billingLayoutMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Menu View'**
+  String get billingLayoutMenu;
+
+  /// No description provided for @menuViewSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search..'**
+  String get menuViewSearch;
+
+  /// No description provided for @menuViewClear.
+  ///
+  /// In en, this message translates to:
+  /// **'CLEAR'**
+  String get menuViewClear;
+
+  /// No description provided for @menuViewAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get menuViewAll;
+
+  /// No description provided for @menuViewUncategorized.
+  ///
+  /// In en, this message translates to:
+  /// **'Uncategorized'**
+  String get menuViewUncategorized;
+
+  /// No description provided for @menuViewOutOfStock.
+  ///
+  /// In en, this message translates to:
+  /// **'Out of stock'**
+  String get menuViewOutOfStock;
+
+  /// No description provided for @menuViewNoItemsInCategory.
+  ///
+  /// In en, this message translates to:
+  /// **'No items in this category'**
+  String get menuViewNoItemsInCategory;
+
+  /// No description provided for @menuViewNoResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No results found'**
+  String get menuViewNoResults;
+
+  /// No description provided for @menuViewCheckout.
+  ///
+  /// In en, this message translates to:
+  /// **'View Bill / Checkout'**
+  String get menuViewCheckout;
 }
 
 class _AppLocalizationsDelegate

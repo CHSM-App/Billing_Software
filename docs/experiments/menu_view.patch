@@ -1,0 +1,885 @@
+diff --git a/frontend/lib/api.dart b/frontend/lib/api.dart
+index e366fd072..12bdae337 100644
+--- a/frontend/lib/api.dart
++++ b/frontend/lib/api.dart
+@@ -8,8 +8,8 @@ import 'storage.dart';
+ import 'models/models.dart' show ChargeSuggestion;
+ import 'providers/connectivity_provider.dart';
+ 
+-const String baseUrl = 'https://vittam.vengurlatech.com/api';
+-// const String baseUrl = 'https://argued-beyond-transportation-protocols.trycloudflare.com/api';
++// const String baseUrl = 'https://vittam.vengurlatech.com/api';
++const String baseUrl = 'https://debut-ears-gore-impression.trycloudflare.com/api';
+ 
+ const String _genericApiErrorMessage = 'Something went wrong';
+ 
+diff --git a/frontend/lib/l10n/app_en.arb b/frontend/lib/l10n/app_en.arb
+index c24b1bd17..46ecab6fd 100644
+--- a/frontend/lib/l10n/app_en.arb
++++ b/frontend/lib/l10n/app_en.arb
+@@ -1661,5 +1661,16 @@
+   "printersTicketWidth": "Ticket width",
+   "printersRecent": "Used before",
+   "printersAddByIp": "Add by IP address",
+-  "printersAddPrinter": "Add printer"
++  "printersAddPrinter": "Add printer",
++  "settingsBillingLayout": "Billing screen layout",
++  "billingLayoutStandard": "Standard",
++  "billingLayoutMenu": "Menu View",
++  "menuViewSearch": "Search..",
++  "menuViewClear": "CLEAR",
++  "menuViewAll": "All",
++  "menuViewUncategorized": "Uncategorized",
++  "menuViewOutOfStock": "Out of stock",
++  "menuViewNoItemsInCategory": "No items in this category",
++  "menuViewNoResults": "No results found",
++  "menuViewCheckout": "View Bill / Checkout"
+ }
+diff --git a/frontend/lib/l10n/app_localizations.dart b/frontend/lib/l10n/app_localizations.dart
+index 3911abac8..21daab5af 100644
+--- a/frontend/lib/l10n/app_localizations.dart
++++ b/frontend/lib/l10n/app_localizations.dart
+@@ -8673,6 +8673,72 @@ abstract class AppLocalizations {
+   /// In en, this message translates to:
+   /// **'Add printer'**
+   String get printersAddPrinter;
++
++  /// No description provided for @settingsBillingLayout.
++  ///
++  /// In en, this message translates to:
++  /// **'Billing screen layout'**
++  String get settingsBillingLayout;
++
++  /// No description provided for @billingLayoutStandard.
++  ///
++  /// In en, this message translates to:
++  /// **'Standard'**
++  String get billingLayoutStandard;
++
++  /// No description provided for @billingLayoutMenu.
++  ///
++  /// In en, this message translates to:
++  /// **'Menu View'**
++  String get billingLayoutMenu;
++
++  /// No description provided for @menuViewSearch.
++  ///
++  /// In en, this message translates to:
++  /// **'Search..'**
++  String get menuViewSearch;
++
++  /// No description provided for @menuViewClear.
++  ///
++  /// In en, this message translates to:
++  /// **'CLEAR'**
++  String get menuViewClear;
++
++  /// No description provided for @menuViewAll.
++  ///
++  /// In en, this message translates to:
++  /// **'All'**
++  String get menuViewAll;
++
++  /// No description provided for @menuViewUncategorized.
++  ///
++  /// In en, this message translates to:
++  /// **'Uncategorized'**
++  String get menuViewUncategorized;
++
++  /// No description provided for @menuViewOutOfStock.
++  ///
++  /// In en, this message translates to:
++  /// **'Out of stock'**
++  String get menuViewOutOfStock;
++
++  /// No description provided for @menuViewNoItemsInCategory.
++  ///
++  /// In en, this message translates to:
++  /// **'No items in this category'**
++  String get menuViewNoItemsInCategory;
++
++  /// No description provided for @menuViewNoResults.
++  ///
++  /// In en, this message translates to:
++  /// **'No results found'**
++  String get menuViewNoResults;
++
++  /// No description provided for @menuViewCheckout.
++  ///
++  /// In en, this message translates to:
++  /// **'View Bill / Checkout'**
++  String get menuViewCheckout;
+ }
+ 
+ class _AppLocalizationsDelegate
+diff --git a/frontend/lib/l10n/app_localizations_en.dart b/frontend/lib/l10n/app_localizations_en.dart
+index 90b3b2bb3..530a26e7c 100644
+--- a/frontend/lib/l10n/app_localizations_en.dart
++++ b/frontend/lib/l10n/app_localizations_en.dart
+@@ -4944,4 +4944,37 @@ class AppLocalizationsEn extends AppLocalizations {
+ 
+   @override
+   String get printersAddPrinter => 'Add printer';
++
++  @override
++  String get settingsBillingLayout => 'Billing screen layout';
++
++  @override
++  String get billingLayoutStandard => 'Standard';
++
++  @override
++  String get billingLayoutMenu => 'Menu View';
++
++  @override
++  String get menuViewSearch => 'Search..';
++
++  @override
++  String get menuViewClear => 'CLEAR';
++
++  @override
++  String get menuViewAll => 'All';
++
++  @override
++  String get menuViewUncategorized => 'Uncategorized';
++
++  @override
++  String get menuViewOutOfStock => 'Out of stock';
++
++  @override
++  String get menuViewNoItemsInCategory => 'No items in this category';
++
++  @override
++  String get menuViewNoResults => 'No results found';
++
++  @override
++  String get menuViewCheckout => 'View Bill / Checkout';
+ }
+diff --git a/frontend/lib/l10n/app_localizations_mr.dart b/frontend/lib/l10n/app_localizations_mr.dart
+index 141aea794..019fb70b0 100644
+--- a/frontend/lib/l10n/app_localizations_mr.dart
++++ b/frontend/lib/l10n/app_localizations_mr.dart
+@@ -4946,4 +4946,37 @@ class AppLocalizationsMr extends AppLocalizations {
+ 
+   @override
+   String get printersAddPrinter => 'प्रिंटर जोडा';
++
++  @override
++  String get settingsBillingLayout => 'बिलिंग स्क्रीन मांडणी';
++
++  @override
++  String get billingLayoutStandard => 'नेहमीची';
++
++  @override
++  String get billingLayoutMenu => 'मेनू व्ह्यू';
++
++  @override
++  String get menuViewSearch => 'शोधा..';
++
++  @override
++  String get menuViewClear => 'साफ करा';
++
++  @override
++  String get menuViewAll => 'सर्व';
++
++  @override
++  String get menuViewUncategorized => 'वर्गीकरण नसलेले';
++
++  @override
++  String get menuViewOutOfStock => 'स्टॉक संपला';
++
++  @override
++  String get menuViewNoItemsInCategory => 'या वर्गात आयटम नाहीत';
++
++  @override
++  String get menuViewNoResults => 'काहीही सापडले नाही';
++
++  @override
++  String get menuViewCheckout => 'बिल पहा / चेकआउट';
+ }
+diff --git a/frontend/lib/l10n/app_mr.arb b/frontend/lib/l10n/app_mr.arb
+index 8a4f4eacb..8dbffcce7 100644
+--- a/frontend/lib/l10n/app_mr.arb
++++ b/frontend/lib/l10n/app_mr.arb
+@@ -1649,5 +1649,16 @@
+   "printersTicketWidth": "तिकीट रुंदी",
+   "printersRecent": "आधी वापरलेले",
+   "printersAddByIp": "IP पत्त्याने जोडा",
+-  "printersAddPrinter": "प्रिंटर जोडा"
++  "printersAddPrinter": "प्रिंटर जोडा",
++  "settingsBillingLayout": "बिलिंग स्क्रीन मांडणी",
++  "billingLayoutStandard": "नेहमीची",
++  "billingLayoutMenu": "मेनू व्ह्यू",
++  "menuViewSearch": "शोधा..",
++  "menuViewClear": "साफ करा",
++  "menuViewAll": "सर्व",
++  "menuViewUncategorized": "वर्गीकरण नसलेले",
++  "menuViewOutOfStock": "स्टॉक संपला",
++  "menuViewNoItemsInCategory": "या वर्गात आयटम नाहीत",
++  "menuViewNoResults": "काहीही सापडले नाही",
++  "menuViewCheckout": "बिल पहा / चेकआउट"
+ }
+diff --git a/frontend/lib/providers.dart b/frontend/lib/providers.dart
+index e0c5c6720..c60825e03 100644
+--- a/frontend/lib/providers.dart
++++ b/frontend/lib/providers.dart
+@@ -16,3 +16,4 @@ export 'providers/price_lists_provider.dart';
+ export 'providers/warranty_provider.dart';
+ export 'providers/settle_confirm_provider.dart';
+ export 'providers/quotations_provider.dart';
++export 'providers/billing_layout_provider.dart';
+diff --git a/frontend/lib/screens/home_screen.dart b/frontend/lib/screens/home_screen.dart
+index fc037109e..c31764b80 100644
+--- a/frontend/lib/screens/home_screen.dart
++++ b/frontend/lib/screens/home_screen.dart
+@@ -49,6 +49,8 @@ import '../widgets/category_sheet.dart'
+         SubCategoryCard,
+         TreeRail;
+ 
++part 'home_menu_view.dart';
++
+ extension _StringEx on String {
+   String? get nullIfEmpty => isEmpty ? null : this;
+ }
+@@ -325,6 +327,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+   static final _cartWidthDefault = isWindows ? 640.0 : 360.0;
+   final _cartWidth = ValueNotifier<double>(_cartWidthDefault);
+   final _resizingCart = ValueNotifier<bool>(false);
++  // Billing layout setting: Menu View swaps the item list for _MenuViewPanel.
++  // Read once per build so the panel builders (some run inside Consumers)
++  // don't each watch it.
++  bool _menuLayout = false;
+ 
+   @override
+   void initState() {
+@@ -4435,6 +4441,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+     final businessName = ref.watch(businessNameProvider);
+     final userName = ref.watch(userNameProvider);
+     final isWide = MediaQuery.of(context).size.width >= 720;
++    _menuLayout = ref.watch(billingLayoutProvider) == 'menu';
+ 
+     // The discount is relative to the subtotal, so it has to be re-derived
+     // whenever the cart moves — adding a line or changing a quantity. Listening
+@@ -4585,7 +4592,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+     return ShellAppBar(
+       automaticallyImplyLeading: isPushed,
+       // Windows: name, then the always-open capsule search (up to 420px).
+-      title: !isWindows
++      title: !isWindows || _menuLayout
+           ? title
+           : Row(children: [
+               ConstrainedBox(
+@@ -4602,7 +4609,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+               ),
+             ]),
+       actions: [
+-        if (!isWindows)
++        if (!isWindows && !_menuLayout)
+         Row(
+           mainAxisSize: MainAxisSize.min,
+           crossAxisAlignment: CrossAxisAlignment.center,
+@@ -4616,8 +4623,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+                 // off the right edge. Reserve room for the search toggle
+                 // (48 + 4 gap + padding) and, when the screen was pushed, the
+                 // back arrow too — those share the bar with the field.
++                // +40 for the layout toggle beside the search icon.
+                 final maxWidth =
+-                    (barWidth - (isPushed ? 136 : 80)).clamp(0.0, barWidth);
++                    (barWidth - (isPushed ? 176 : 120)).clamp(0.0, barWidth);
+                 return SizedBox(
+                   width: _searchAnim.value * maxWidth,
+                   // Fixed height keeps the expanded field within the toolbar so
+@@ -4688,6 +4696,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+             const SizedBox(width: 4),
+           ],
+         ),
++        // Standard ↔ Menu View. Only the item panel swaps; the cart is
++        // untouched.
++        IconButton(
++          tooltip: _menuLayout
++              ? l10n.billingLayoutStandard
++              : l10n.billingLayoutMenu,
++          icon: Icon(
++              _menuLayout
++                  ? Icons.view_list_outlined
++                  : Icons.view_sidebar_outlined,
++              size: 20),
++          color: AppColors.textSecondary,
++          constraints: const BoxConstraints.tightFor(width: 40, height: 40),
++          padding: EdgeInsets.zero,
++          onPressed: () {
++            if (_searchExpanded) {
++              setState(() => _searchExpanded = false);
++              _searchAnimCtrl.reverse();
++            }
++            ref
++                .read(billingLayoutProvider.notifier)
++                .set(_menuLayout ? 'standard' : 'menu');
++          },
++        ),
+       ],
+     );
+   }
+@@ -4774,8 +4806,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+           _buildItemsPanel(),
+           // Park-order + Cart row. Shown whenever the cart has items — for
+           // tables it saves a table draft; on the standalone billing page it
+-          // saves a table-less "open order" everyone can create.
+-          if (count > 0)
++          // saves a table-less "open order" everyone can create. Menu View
++          // has its own checkout bar (parking is in the cart sheet there).
++          if (count > 0 && !_menuLayout)
+             ValueListenableBuilder<bool>(
+               valueListenable: AppBottomNavBar.shown,
+               builder: (context, navShown, row) => AnimatedPositioned(
+@@ -4913,6 +4946,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+   // ---------------------------------------------------------------------------
+ 
+   Widget _buildItemsPanel() {
++    // Menu View has its own search row, so the app bar stays put over it.
++    if (_menuLayout) return _MenuViewPanel(host: this);
+     // The list's scrolls carry and settle the app bar's fold.
+     return NotificationListener<ScrollNotification>(
+       onNotification: _header.onScroll,
+@@ -5087,63 +5122,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+           _twoColumns = box.maxWidth >= 720;
+           return withStrip(RefreshIndicator(
+             onRefresh: refresh,
+-            child: _ExcelItemTable(
+-              tree: tree,
+-              cart: cart,
+-              controller: _itemsScrollCtrl,
+-              physics: _header.physics,
+-              twoColumns: _twoColumns,
+-              onToggleMajor: _toggleMajor,
+-              onToggleSection: _toggleCategory,
+-              // A variant parent can't map one stepper to several sizes, so
+-              // every qty action on it (+/−/set/tap) unfolds its size rows in
+-              // place instead; the size rows carry the real steppers.
+-              onAdd: (item) {
+-                if (item.hasVariants) {
+-                  _toggleVariantItem(item);
+-                } else {
+-                  _addItemAsking(item, null);
+-                }
+-              },
+-              onDecrement: (item) {
+-                if (item.hasVariants) {
+-                  _toggleVariantItem(item);
+-                } else {
+-                  ref
+-                      .read(cartProvider.notifier)
+-                      .changeQty(CartNotifier.keyFor(item.id), -1);
+-                }
+-              },
+-              onIncrement: (item) {
+-                if (item.hasVariants) {
+-                  _toggleVariantItem(item);
+-                } else {
+-                  final key = CartNotifier.keyFor(item.id);
+-                  _cartChange(key,
+-                      () => ref.read(cartProvider.notifier).changeQty(key, 1));
+-                }
+-              },
+-              onSetQty: (item, qty) {
+-                if (item.hasVariants) {
+-                  _toggleVariantItem(item);
+-                } else {
+-                  final key = CartNotifier.keyFor(item.id);
+-                  _cartChange(key,
+-                      () => ref.read(cartProvider.notifier).setQty(key, qty));
+-                }
+-              },
+-              onVariantAdd: (item, v) => _addItemAsking(item, v),
+-              onVariantDelta: (item, v, delta) => _cartChange(
+-                  CartNotifier.keyFor(item.id, v.id),
+-                  () => ref
+-                      .read(cartProvider.notifier)
+-                      .changeQty(CartNotifier.keyFor(item.id, v.id), delta)),
+-              onVariantSetQty: (item, v, qty) => _cartChange(
+-                  CartNotifier.keyFor(item.id, v.id),
+-                  () => ref
+-                      .read(cartProvider.notifier)
+-                      .setQty(CartNotifier.keyFor(item.id, v.id), qty)),
+-            ),
++            child: _itemTable(tree, cart, _header.physics,
++                // A variant parent can't map one stepper to several sizes, so
++                // every qty action on it (+/−/set/tap) unfolds its size rows
++                // in place instead; the size rows carry the real steppers.
++                onVariantAdd: _toggleVariantItem,
++                onVariantRemove: _toggleVariantItem),
+           ));
+           });
+         },
+@@ -5151,6 +5135,69 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+     });
+   }
+ 
++  /// The item table both billing layouts render. [onVariantAdd] /
++  /// [onVariantRemove] are what +/tap/set and − do on a variant PARENT row:
++  /// Standard unfolds its size rows, Menu View opens the size picker.
++  Widget _itemTable(
++      List<_MajorSection> tree, List<CartEntry> cart, ScrollPhysics physics,
++      {required void Function(Item) onVariantAdd,
++      required void Function(Item) onVariantRemove}) {
++    return _ExcelItemTable(
++      tree: tree,
++      cart: cart,
++      controller: _itemsScrollCtrl,
++      physics: physics,
++      twoColumns: _twoColumns,
++      onToggleMajor: _toggleMajor,
++      onToggleSection: _toggleCategory,
++      onAdd: (item) {
++        if (item.hasVariants) {
++          onVariantAdd(item);
++        } else {
++          _addItemAsking(item, null);
++        }
++      },
++      onDecrement: (item) {
++        if (item.hasVariants) {
++          onVariantRemove(item);
++        } else {
++          ref
++              .read(cartProvider.notifier)
++              .changeQty(CartNotifier.keyFor(item.id), -1);
++        }
++      },
++      onIncrement: (item) {
++        if (item.hasVariants) {
++          onVariantAdd(item);
++        } else {
++          final key = CartNotifier.keyFor(item.id);
++          _cartChange(
++              key, () => ref.read(cartProvider.notifier).changeQty(key, 1));
++        }
++      },
++      onSetQty: (item, qty) {
++        if (item.hasVariants) {
++          onVariantAdd(item);
++        } else {
++          final key = CartNotifier.keyFor(item.id);
++          _cartChange(
++              key, () => ref.read(cartProvider.notifier).setQty(key, qty));
++        }
++      },
++      onVariantAdd: (item, v) => _addItemAsking(item, v),
++      onVariantDelta: (item, v, delta) => _cartChange(
++          CartNotifier.keyFor(item.id, v.id),
++          () => ref
++              .read(cartProvider.notifier)
++              .changeQty(CartNotifier.keyFor(item.id, v.id), delta)),
++      onVariantSetQty: (item, v, qty) => _cartChange(
++          CartNotifier.keyFor(item.id, v.id),
++          () => ref
++              .read(cartProvider.notifier)
++              .setQty(CartNotifier.keyFor(item.id, v.id), qty)),
++    );
++  }
++
+  
+   // ---------------------------------------------------------------------------
+   // Cart panel
+diff --git a/frontend/lib/screens/settings_screen.dart b/frontend/lib/screens/settings_screen.dart
+index e08e6b16a..b3c4045c0 100644
+--- a/frontend/lib/screens/settings_screen.dart
++++ b/frontend/lib/screens/settings_screen.dart
+@@ -703,6 +703,16 @@ class _SettingsContentState extends State<_SettingsContent>
+                             widget.ref.watch(startPageProvider) ?? 'billing'),
+                         onTap: _showStartPagePicker,
+                       ),
++                      const SizedBox(height: AppSpacing.space8),
++                      _buildNavCard(
++                        context,
++                        icon: Icons.view_sidebar_outlined,
++                        iconColor: AppColors.primary,
++                        title: l10n.settingsBillingLayout,
++                        subtitle: _billingLayoutLabel(
++                            widget.ref.watch(billingLayoutProvider)),
++                        onTap: _showBillingLayoutPicker,
++                      ),
+                     ],
+ 
+                     // A cashier's own order alerts. They have no Settings
+@@ -1112,6 +1122,49 @@ class _SettingsContentState extends State<_SettingsContent>
+     };
+   }
+ 
++  String _billingLayoutLabel(String layout) => layout == 'menu'
++      ? context.l10n.billingLayoutMenu
++      : context.l10n.billingLayoutStandard;
++
++  void _showBillingLayoutPicker() {
++    showModalBottomSheet<void>(
++      context: context,
++      backgroundColor: AppColors.surface,
++      shape: const RoundedRectangleBorder(
++        borderRadius:
++            BorderRadius.vertical(top: Radius.circular(AppRadius.large)),
++      ),
++      builder: (sheet) => Consumer(builder: (sheet, ref, _) {
++        final current = ref.watch(billingLayoutProvider);
++        return SafeArea(
++          child: Padding(
++            padding: const EdgeInsets.all(AppSpacing.space16),
++            child: Column(
++              mainAxisSize: MainAxisSize.min,
++              crossAxisAlignment: CrossAxisAlignment.stretch,
++              children: [
++                Text(context.l10n.settingsBillingLayout,
++                    style: Theme.of(context).textTheme.titleLarge),
++                const SizedBox(height: AppSpacing.space8),
++                for (final l in const ['standard', 'menu'])
++                  ListTile(
++                    title: Text(_billingLayoutLabel(l)),
++                    trailing: l == current
++                        ? const Icon(Icons.check, color: AppColors.primary)
++                        : null,
++                    onTap: () {
++                      ref.read(billingLayoutProvider.notifier).set(l);
++                      Navigator.pop(sheet);
++                    },
++                  ),
++              ],
++            ),
++          ),
++        );
++      }),
++    );
++  }
++
+   /// Lists only the pages this user's nav actually has (same rules as
+   /// MainShell._buildNavItems / OrdersScreen's sub-tabs).
+   void _showStartPagePicker() {
+diff --git a/frontend/lib/providers/billing_layout_provider.dart b/frontend/lib/providers/billing_layout_provider.dart
+new file mode 100644
+index 000000000..4dbf73aa5
+--- /dev/null
++++ b/frontend/lib/providers/billing_layout_provider.dart
+@@ -0,0 +1,30 @@
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:shared_preferences/shared_preferences.dart';
++
++/// Billing screen layout (Settings → Billing screen layout, or the header
++/// toggle): 'standard' is the category-section list, 'menu' the two-pane
++/// Menu View. Per device, like the start page; logout wipes prefs, so it falls
++/// back to Standard.
++class BillingLayoutNotifier extends StateNotifier<String> {
++  BillingLayoutNotifier() : super('standard') {
++    _load();
++  }
++
++  static const _key = 'billing_layout';
++
++  Future<void> _load() async {
++    final prefs = await SharedPreferences.getInstance();
++    final saved = prefs.getString(_key);
++    if (saved != null && mounted) state = saved;
++  }
++
++  Future<void> set(String layout) async {
++    state = layout;
++    final prefs = await SharedPreferences.getInstance();
++    await prefs.setString(_key, layout);
++  }
++}
++
++final billingLayoutProvider =
++    StateNotifierProvider<BillingLayoutNotifier, String>(
++        (ref) => BillingLayoutNotifier());
+diff --git a/frontend/lib/screens/home_menu_view.dart b/frontend/lib/screens/home_menu_view.dart
+new file mode 100644
+index 000000000..2a6593847
+--- /dev/null
++++ b/frontend/lib/screens/home_menu_view.dart
+@@ -0,0 +1,263 @@
++part of 'home_screen.dart';
++
++/// Billing layout "Menu View" (Settings → Billing screen layout): majors down
++/// the left; on the right the picked major's minor-category sections and item
++/// rows — the very same table as Standard (_itemTable: rows, swipe, steppers,
++/// qty box). The one difference: a sized item's +/− opens the size picker
++/// instead of unfolding its size rows. Checkout is the same cart sheet / side
++/// panel.
++class _MenuViewPanel extends ConsumerStatefulWidget {
++  final _HomeScreenState host;
++  const _MenuViewPanel({required this.host});
++
++  @override
++  ConsumerState<_MenuViewPanel> createState() => _MenuViewPanelState();
++}
++
++class _MenuViewPanelState extends ConsumerState<_MenuViewPanel> {
++  // The picked left-pane row: null = All, '' = Uncategorized.
++  String? _major;
++  // Each left-pane row's scroll offset, restored when the cashier comes back.
++  final Map<String?, double> _offsets = {};
++
++  _HomeScreenState get _host => widget.host;
++  TextEditingController get _search => _host._searchController;
++  ScrollController get _scroll => _host._itemsScrollCtrl;
++
++  static String _majorOf(Item i) => i.majorCategory?.trim() ?? '';
++
++  void _pick(String? major) {
++    if (_search.text.trim().isNotEmpty) _search.clear();
++    if (_scroll.hasClients) _offsets[_major] = _scroll.offset;
++    setState(() => _major = major);
++    // A row not opened before starts at the top.
++    WidgetsBinding.instance.addPostFrameCallback((_) {
++      if (!mounted || !_scroll.hasClients) return;
++      _scroll.jumpTo((_offsets[major] ?? 0)
++          .clamp(0.0, _scroll.position.maxScrollExtent));
++    });
++  }
++
++  Future<void> _plusSized(Item item) async {
++    final v = await _host._pickScannedSize(item);
++    if (v != null && mounted) await _host._addItemAsking(item, v);
++  }
++
++  Future<void> _minusSized(Item item) async {
++    final lines = [
++      for (final e in ref.read(cartProvider)) if (e.item.id == item.id) e
++    ];
++    if (lines.isEmpty) return;
++    final cart = ref.read(cartProvider.notifier);
++    // Only one size on the bill: no picker needed.
++    if (lines.length == 1) return cart.changeQty(lines.single.key, -1);
++    final v = await _host._pickScannedSize(item);
++    if (v != null) cart.changeQty(CartNotifier.keyFor(item.id, v.id), -1);
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    final l10n = context.l10n;
++    final itemsAsync = ref.watch(itemsProvider);
++    final cart = ref.watch(cartProvider);
++    final cats = ref.watch(categoriesProvider).valueOrNull ?? const <String>[];
++    final majors =
++        ref.watch(majorCategoryOrderProvider).valueOrNull ?? const <String>[];
++    final searching = _search.text.trim().isNotEmpty;
++    final wide = MediaQuery.sizeOf(context).width >= 720;
++
++    final searchRow = Padding(
++      padding: const EdgeInsets.fromLTRB(AppSpacing.space8, AppSpacing.space8,
++          AppSpacing.space8, AppSpacing.space4),
++      child: Row(children: [
++        Expanded(
++          child: SizedBox(
++            height: 40,
++            child: TextField(
++              controller: _search,
++              onSubmitted: _host._onSearchSubmitted,
++              style: const TextStyle(fontSize: 14),
++              decoration: InputDecoration(
++                hintText: l10n.menuViewSearch,
++                isDense: true,
++                filled: true,
++                fillColor: AppColors.surface,
++                contentPadding: const EdgeInsets.symmetric(
++                    horizontal: 12, vertical: 10),
++                prefixIcon: const Icon(Icons.search, size: 18),
++                prefixIconConstraints: const BoxConstraints(minWidth: 36),
++                border: OutlineInputBorder(
++                  borderRadius: BorderRadius.circular(AppRadius.small),
++                  borderSide: const BorderSide(color: AppColors.border),
++                ),
++                enabledBorder: OutlineInputBorder(
++                  borderRadius: BorderRadius.circular(AppRadius.small),
++                  borderSide: const BorderSide(color: AppColors.border),
++                ),
++                focusedBorder: OutlineInputBorder(
++                  borderRadius: BorderRadius.circular(AppRadius.small),
++                  borderSide: const BorderSide(color: AppColors.primary),
++                ),
++              ),
++            ),
++          ),
++        ),
++        const SizedBox(width: AppSpacing.space4),
++        TextButton(
++          onPressed: () {
++            _search.clear();
++            FocusScope.of(context).unfocus();
++          },
++          child: Text(l10n.menuViewClear,
++              style: const TextStyle(fontWeight: FontWeight.w700)),
++        ),
++      ]),
++    );
++
++    final body = itemsAsync.when(
++      loading: () => const BillingSkeleton(),
++      error: (e, _) => NoInternetWidget(
++          onRetry: _host._retryItems, detail: 'Item list failed: $e'),
++      data: (allItems) {
++        final hasUncategorized =
++            allItems.any((i) => i.isActive && _majorOf(i).isEmpty);
++        final rows = <String?>[null, ...majors, if (hasUncategorized) ''];
++        // A picked major that has since vanished falls back to All.
++        final picked = rows.contains(_major) ? _major : null;
++        // Search ignores the picked major — it looks across the whole menu.
++        final matched = _host._filteredItems(allItems);
++        final shown = searching || picked == null
++            ? matched
++            : matched.where((i) => _majorOf(i) == picked).toList();
++
++        final List<_MajorSection> tree;
++        if (searching || picked == null) {
++          tree = _host._groupByMajor(shown, cats, majors);
++        } else {
++          // One major picked: its minor-category sections with no major bar
++          // above them (the left pane already says which major this is).
++          final subs = _host._groupByCategory(shown, cats, null);
++          tree = [
++            _MajorSection.flat(subs.length == 1 && subs.first.category.isEmpty
++                ? [_CategorySection('', shown, expanded: true, headerless: true)]
++                : subs)
++          ];
++        }
++        // The host's fold/scroll handlers read the rendered tree.
++        _host._tree = tree;
++
++        final left = ColoredBox(
++          color: AppColors.surfaceVariant,
++          child: ListView.builder(
++            itemCount: rows.length,
++            itemBuilder: (context, i) {
++              final c = rows[i];
++              final sel = c == picked;
++              final label = c == null
++                  ? l10n.menuViewAll
++                  : c.isEmpty
++                      ? l10n.menuViewUncategorized
++                      : c;
++              return Material(
++                color: sel ? AppColors.primary : Colors.transparent,
++                child: InkWell(
++                  onTap: () => _pick(c),
++                  child: Container(
++                    padding: const EdgeInsets.symmetric(
++                        horizontal: AppSpacing.space8, vertical: 14),
++                    decoration: const BoxDecoration(
++                      border:
++                          Border(bottom: BorderSide(color: AppColors.border)),
++                    ),
++                    child: Text(
++                      label,
++                      maxLines: 2,
++                      overflow: TextOverflow.ellipsis,
++                      style: TextStyle(
++                        fontSize: 13,
++                        fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
++                        color: sel ? Colors.white : AppColors.textPrimary,
++                      ),
++                    ),
++                  ),
++                ),
++              );
++            },
++          ),
++        );
++
++        final Widget right = shown.isEmpty
++            ? EmptyState(
++                icon: searching
++                    ? Icons.search_off_outlined
++                    : Icons.inventory_2_outlined,
++                message: searching
++                    ? l10n.menuViewNoResults
++                    : l10n.menuViewNoItemsInCategory)
++            : LayoutBuilder(builder: (context, box) {
++                _host._twoColumns = box.maxWidth >= 720;
++                return _host._itemTable(
++                    tree, cart, const AlwaysScrollableScrollPhysics(),
++                    onVariantAdd: _plusSized, onVariantRemove: _minusSized);
++              });
++
++        return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
++          Expanded(flex: 27, child: left),
++          const VerticalDivider(width: 1, color: AppColors.border),
++          Expanded(flex: 73, child: right),
++        ]);
++      },
++    );
++
++    return Column(children: [
++      searchRow,
++      const Divider(height: 1, color: AppColors.border),
++      Expanded(child: body),
++      // Wide screens already show the bill beside the items.
++      if (!wide) _bottomBar(l10n),
++    ]);
++  }
++
++  Widget _bottomBar(AppLocalizations l10n) {
++    final count = ref.watch(cartItemCountProvider);
++    final total = ref.watch(cartTotalProvider);
++    // Clear of the floating nav bar while it shows, of the system inset when
++    // scrolling has hidden it — as the Standard layout's park/cart row.
++    return ValueListenableBuilder<bool>(
++      valueListenable: AppBottomNavBar.shown,
++      builder: (context, navShown, _) => Container(
++        padding: EdgeInsets.fromLTRB(
++            AppSpacing.space16,
++            AppSpacing.space8,
++            AppSpacing.space16,
++            AppSpacing.space8 +
++                (navShown
++                    ? MediaQuery.paddingOf(context).bottom
++                    : MediaQuery.viewPaddingOf(context).bottom)),
++        decoration: const BoxDecoration(
++          color: AppColors.surface,
++          border: Border(top: BorderSide(color: AppColors.border)),
++        ),
++        child: Row(children: [
++          Expanded(
++            child: Column(
++              crossAxisAlignment: CrossAxisAlignment.start,
++              mainAxisSize: MainAxisSize.min,
++              children: [
++                Text(l10n.billingOrderItemCount(count),
++                    style: Theme.of(context).textTheme.bodySmall),
++                Text('₹${total.toStringAsFixed(2)}',
++                    style: AppFont.style(
++                        fontWeight: FontWeight.w700, fontSize: 18)),
++              ],
++            ),
++          ),
++          FilledButton(
++            onPressed: count == 0 ? null : _host._openCartSheet,
++            child: Text(l10n.menuViewCheckout),
++          ),
++        ]),
++      ),
++    );
++  }
++}
+diff --git a/frontend/test/providers/billing_layout_provider_test.dart b/frontend/test/providers/billing_layout_provider_test.dart
+new file mode 100644
+index 000000000..d14b79dbe
+--- /dev/null
++++ b/frontend/test/providers/billing_layout_provider_test.dart
+@@ -0,0 +1,21 @@
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:shared_preferences/shared_preferences.dart';
++import 'package:Vittam/providers/billing_layout_provider.dart';
++
++void main() {
++  test('billing layout defaults to standard and survives a restart', () async {
++    SharedPreferences.setMockInitialValues({});
++    final first = ProviderContainer();
++    expect(first.read(billingLayoutProvider), 'standard');
++    await first.read(billingLayoutProvider.notifier).set('menu');
++    first.dispose();
++
++    // A fresh container stands in for an app restart.
++    final second = ProviderContainer();
++    second.read(billingLayoutProvider);
++    await Future<void>.delayed(Duration.zero);
++    expect(second.read(billingLayoutProvider), 'menu');
++    second.dispose();
++  });
++}

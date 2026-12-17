@@ -2115,6 +2115,11 @@ class AppLocalizationsMr extends AppLocalizations {
   }
 
   @override
+  String creditBillTotal(String amount) {
+    return 'बिल $amount';
+  }
+
+  @override
   String get billingTotalPaid => 'एकूण';
 
   @override
@@ -2132,6 +2137,28 @@ class AppLocalizationsMr extends AppLocalizations {
   String creditAmountMax(String amount) {
     return 'कमाल $amount';
   }
+
+  @override
+  String get creditAmountReceived => 'मिळालेली रक्कम';
+
+  @override
+  String get creditPaidFull => 'पूर्ण';
+
+  @override
+  String get creditNotPaid => 'भरले नाही';
+
+  @override
+  String creditPartialLeft(String amount) {
+    return 'अंशतः · $amount बाकी';
+  }
+
+  @override
+  String creditPaidOn(String date) {
+    return 'भरले: $date';
+  }
+
+  @override
+  String get customerStatement => 'खाते उतारा';
 
   @override
   String billingPrevDueTooMuch(String number, String amount) {
@@ -4946,4 +4973,37 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String get printersAddPrinter => 'प्रिंटर जोडा';
+
+  @override
+  String get settingsBillingLayout => 'बिलिंग स्क्रीन मांडणी';
+
+  @override
+  String get billingLayoutStandard => 'नेहमीची';
+
+  @override
+  String get billingLayoutMenu => 'मेनू व्ह्यू';
+
+  @override
+  String get menuViewSearch => 'शोधा..';
+
+  @override
+  String get menuViewClear => 'साफ करा';
+
+  @override
+  String get menuViewAll => 'सर्व';
+
+  @override
+  String get menuViewUncategorized => 'वर्गीकरण नसलेले';
+
+  @override
+  String get menuViewOutOfStock => 'स्टॉक संपला';
+
+  @override
+  String get menuViewNoItemsInCategory => 'या वर्गात आयटम नाहीत';
+
+  @override
+  String get menuViewNoResults => 'काहीही सापडले नाही';
+
+  @override
+  String get menuViewCheckout => 'बिल पहा / चेकआउट';
 }

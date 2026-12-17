@@ -14,6 +14,7 @@ import '../widgets/app_widgets.dart';
 import '../widgets/export_sheet.dart';
 import '../widgets/shell_app_bar.dart';
 import '../widgets/skeletons.dart';
+import 'customer_statement_screen.dart';
 import 'history_screen.dart' show BillDetailDialog;
 
 final _dateFmt = DateFormat('dd MMM yyyy');
@@ -1452,6 +1453,16 @@ class _CustomerBillsScreenState extends ConsumerState<CustomerBillsScreen> {
         ShellAppBar(
           title: Text(c.displayName),
           actions: [
+            IconButton(
+              icon: const Icon(Icons.receipt_long_outlined),
+              tooltip: l10n.customerStatement,
+              onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => CustomerStatementScreen(
+                          phone: c.phone,
+                          name: c.displayName == c.phone ? null : c.displayName))),
+            ),
             _ExportButton(
               busy: _exporting,
               onPressed: _loading || _total == 0 ? null : _export,
