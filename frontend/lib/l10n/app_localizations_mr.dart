@@ -5006,4 +5006,313 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String get menuViewCheckout => 'बिल पहा / चेकआउट';
+
+  @override
+  String get loyaltyTitle => 'लॉयल्टी पॉइंट्स';
+
+  @override
+  String get loyaltyEnabled => 'लॉयल्टी पॉइंट्स सुरू करा';
+
+  @override
+  String get loyaltyEarnPoints => 'मिळणारे पॉइंट्स';
+
+  @override
+  String get loyaltyPerAmount => 'प्रत्येक खर्चावर (₹)';
+
+  @override
+  String get loyaltyPointValue => '१ पॉइंटची किंमत (₹)';
+
+  @override
+  String get loyaltyMinRedeem => 'वापरण्यासाठी किमान पॉइंट्स';
+
+  @override
+  String get loyaltyMaxPct => 'बिलाच्या जास्तीत जास्त % पॉइंट्सने';
+
+  @override
+  String get loyaltyRuleHint =>
+      'उदा. प्रत्येक ₹१,००० खर्चावर २०० पॉइंट्स. सूटनंतरच्या, कराआधीच्या रकमेवर, बिल भरल्यावर पॉइंट्स मिळतात.';
+
+  @override
+  String get loyaltySave => 'जतन करा';
+
+  @override
+  String get loyaltySaved => 'जतन केले';
+
+  @override
+  String loyaltyBalance(int points) {
+    return '$points पॉइंट्स';
+  }
+
+  @override
+  String get loyaltyEditProfile => 'प्रोफाइल बदला';
+
+  @override
+  String get loyaltyBirthday => 'वाढदिवस';
+
+  @override
+  String get loyaltyAnniversary => 'वर्धापनदिन';
+
+  @override
+  String get loyaltyNotes => 'टिपा (आवडता पदार्थ, टेबल…)';
+
+  @override
+  String get loyaltyNotSet => 'सेट नाही';
+
+  @override
+  String get loyaltyClear => 'काढा';
+
+  @override
+  String get loyaltyAdjust => 'पॉइंट्स बदला';
+
+  @override
+  String get loyaltyAdjustPoints => 'पॉइंट्स (+ किंवा −)';
+
+  @override
+  String get loyaltyAdjustReason => 'कारण';
+
+  @override
+  String get loyaltyAdjustInvalid => 'पूर्ण संख्या व कारण लिहा';
+
+  @override
+  String get loyaltyAmountInvalid => 'पॉइंट्स पूर्ण संख्येत टाका';
+
+  @override
+  String get loyaltyReasonPick => 'कारण लिहा';
+
+  @override
+  String get engageTitle => 'आपोआप संदेश';
+
+  @override
+  String get engageIntro =>
+      'योग्य वेळी WhatsApp संदेश पाठवा, प्रत्येक ग्राहकाला एकदाच. तुम्ही सुरू करेपर्यंत सर्व बंद आहे. ऑफर बंद केलेल्या ग्राहकांना हे संदेश जात नाहीत.';
+
+  @override
+  String get engageBirthday => 'वाढदिवसाच्या शुभेच्छा';
+
+  @override
+  String get engageAnniversary => 'वर्धापनदिनाच्या शुभेच्छा';
+
+  @override
+  String get engageMissYou => 'आम्ही तुमची आठवण काढतो';
+
+  @override
+  String get engageYearly => 'वार्षिक भेटीचे निमंत्रण';
+
+  @override
+  String get engageBirthdayOffer => 'वाढदिवस सवलत ऑफर (० = नाही)';
+
+  @override
+  String get engageAnniversaryOffer => 'वर्धापनदिन सवलत ऑफर (० = नाही)';
+
+  @override
+  String get engageRegularOffer => 'नियमित ग्राहक सवलत ऑफर (० = नाही)';
+
+  @override
+  String get engageOfferDays => 'ऑफर इतके दिवस वैध (प्रसंगानंतर)';
+
+  @override
+  String get engageOfferMax => 'जास्तीत जास्त सवलत ₹ मध्ये (० = मर्यादा नाही)';
+
+  @override
+  String get engageOfferFlat => 'ऑफर निश्चित ₹ रक्कम (बंद = टक्के)';
+
+  @override
+  String offerApplied(String kind, String text) {
+    return '$kind ऑफर लागू: $text';
+  }
+
+  @override
+  String get engageNewDish => 'तुम्हाला आवडतील अशा नवीन वस्तू / पदार्थ';
+
+  @override
+  String get engageWording => 'संदेश';
+
+  @override
+  String get engageResetDefault => 'मूळ संदेश वापरा';
+
+  @override
+  String get engageDaysBefore =>
+      'वाढदिवस / वर्धापनदिनाचे संदेश इतके दिवस आधी पाठवा';
+
+  @override
+  String get engageFallbackDays => 'नवीन ग्राहकांसाठी आठवण संदेश (दिवसांनी)';
+
+  @override
+  String get engageYearlyDays => 'वार्षिक निमंत्रण इतके दिवस आधी';
+
+  @override
+  String get engageMax => 'एका ग्राहकाला ३० दिवसांत जास्तीत जास्त संदेश';
+
+  @override
+  String get engageSmartNote =>
+      'आठवण संदेश प्रत्येक ग्राहकानुसार बदलतो: आठवड्याला येणाऱ्याची लवकर आठवण येते, काही महिन्यांनी येणाऱ्याची उशिरा.';
+
+  @override
+  String get engageRunNow => 'आत्ता देय संदेश पाठवा';
+
+  @override
+  String engageQueued(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count संदेश रांगेत',
+      one: '१ संदेश रांगेत',
+      zero: 'आत्ता काहीही देय नाही',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get engageActivity => 'अलीकडे पाठवलेले';
+
+  @override
+  String get engageNoActivity => 'अजून काही पाठवले नाही';
+
+  @override
+  String get engageRecommended =>
+      'माझ्या व्यवसायासाठी शिफारस केलेली सेटिंग वापरा';
+
+  @override
+  String get engageRecommendedNote =>
+      'तुमच्या व्यवसायाला साजेसे ऑटोमेशन चालू होतात. तपासा आणि सेव्ह करा.';
+
+  @override
+  String get engageBirthdayBonus =>
+      'वाढदिवस संदेशासोबत बोनस पॉइंट्स (० = नाही)';
+
+  @override
+  String get engageAnniversaryBonus =>
+      'लग्नवाढदिवस संदेशासोबत बोनस पॉइंट्स (० = नाही)';
+
+  @override
+  String get loyaltyBalanceTitle => 'पॉइंट्स शिल्लक';
+
+  @override
+  String get loyaltyDates => 'महत्त्वाच्या तारखा';
+
+  @override
+  String get loyaltyNoHistory => 'अजून पॉइंट्स व्यवहार नाहीत';
+
+  @override
+  String get loyaltyAdd => 'जोडा';
+
+  @override
+  String get loyaltyDeduct => 'वजा करा';
+
+  @override
+  String get engageRegular => 'नियमित ग्राहकांना धन्यवाद';
+
+  @override
+  String get engagePointsMsg => 'प्रत्येक बिलानंतर पॉइंट्स संदेश';
+
+  @override
+  String get engagePointsMsgNote =>
+      'WhatsApp: मिळालेले पॉइंट्स व नवीन शिल्लक. Loyalty चालू हवी.';
+
+  @override
+  String get engageRegularBonus =>
+      'नियमित ग्राहकांसाठी महिन्याला बोनस पॉइंट्स (० = नाही)';
+
+  @override
+  String get engageRegularVisits => 'नियमित मानण्यासाठी ९० दिवसांत भेटी';
+
+  @override
+  String get campaignCreateTitle => 'कॅम्पेन तयार करा';
+
+  @override
+  String get campaignCreateNote =>
+      'ड्राफ्ट म्हणून सेव्ह होते. ग्राहकांना काहीही पाठवले जात नाही.';
+
+  @override
+  String get campaignName => 'कॅम्पेनचे नाव';
+
+  @override
+  String get campaignMessage => 'ग्राहकांना संदेश';
+
+  @override
+  String get campaignAudienceAll => 'सर्वजण';
+
+  @override
+  String get campaignAudienceRegular => 'नियमित ग्राहक';
+
+  @override
+  String get campaignAudienceLapsed => 'अलीकडे न आलेले';
+
+  @override
+  String get campaignCreate => 'कॅम्पेन तयार करा';
+
+  @override
+  String get campaignDraft => 'ड्राफ्ट';
+
+  @override
+  String get campaignNew => 'नवीन कॅम्पेन';
+
+  @override
+  String get campaignEmpty => 'अजून कॅम्पेन नाही. तयार करण्यासाठी + दाबा.';
+
+  @override
+  String get campaignDeleteConfirm => 'हे ड्राफ्ट कॅम्पेन हटवायचे?';
+
+  @override
+  String get campaignsTitle => 'कॅम्पेन';
+
+  @override
+  String get campaignsSubtitle =>
+      'संदेश लिहा, कोणासाठी ते निवडा, ड्राफ्ट म्हणून सेव्ह करा';
+
+  @override
+  String get campaignEdit => 'बदला';
+
+  @override
+  String get campaignPreviewTitle => 'ग्राहकाला असे दिसेल';
+
+  @override
+  String get campaignSaveChanges => 'बदल सेव्ह करा';
+
+  @override
+  String get campaignCancelEdit => 'संपादन रद्द करा';
+
+  @override
+  String get campaignSaved => 'कॅम्पेन ड्राफ्ट म्हणून सेव्ह झाले';
+
+  @override
+  String get campaignDrafts => 'तुमची कॅम्पेन';
+
+  @override
+  String get campaignGoalWinback => 'ग्राहकांना परत बोलवा';
+
+  @override
+  String get campaignGoalLoyal => 'नियमित ग्राहकांचे आभार';
+
+  @override
+  String get campaignGoalOffer => 'नवीन ऑफर';
+
+  @override
+  String get campaignIdeaWinback =>
+      'आम्हाला तुमची आठवण येते, या आठवड्यात भेट द्या';
+
+  @override
+  String get campaignIdeaLoyal => 'नियमित ग्राहक असल्याबद्दल धन्यवाद';
+
+  @override
+  String campaignAudience(int count) {
+    return '$count ग्राहकांना हे मिळेल. येथून काहीही पाठवले जात नाही.';
+  }
+
+  @override
+  String get captionTitle => 'कॅप्शन तयार करा';
+
+  @override
+  String get captionNote =>
+      'तुमची ऑफर लिहा आणि वापरण्यासाठी तयार कॅप्शन मिळवा. हे फक्त मजकूर तयार करते; ग्राहकांना काहीही पाठवले जात नाही.';
+
+  @override
+  String get captionIdeaLabel =>
+      'काय प्रमोट करायचे आहे? (उदा. रविवारी पिझ्झावर २०% सूट)';
+
+  @override
+  String get captionGenerate => 'कॅप्शन तयार करा';
+
+  @override
+  String get captionCopied => 'कॅप्शन कॉपी केले';
 }

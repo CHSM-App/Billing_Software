@@ -16,11 +16,13 @@ import '../widgets/shell_app_bar.dart';
 import '../widgets/skeletons.dart';
 import 'customer_statement_screen.dart';
 import 'history_screen.dart' show BillDetailDialog;
+import 'engagement_screen.dart';
+import 'loyalty_settings_screen.dart';
 
 final _dateFmt = DateFormat('dd MMM yyyy');
 
 // ---------------------------------------------------------------------------
-// Filtering — the model is pure; the server applies it (see toQuery).
+// Filtering — the model is pure; the server applies it R(see toQuery).
 // ---------------------------------------------------------------------------
 
 /// When the customer last bought. `within*` = came in during the last N days;
@@ -479,6 +481,21 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
         ShellAppBar(
           title: Text(l10n.customersTitle),
           actions: [
+//            IconButton(
+//              icon: const Icon(Icons.auto_awesome_outlined),
+//              tooltip: l10n.engageTitle,
+//              onPressed: () => Navigator.push(
+//                  context,
+//                  MaterialPageRoute(builder: (_) => const EngagementScreen())),
+//            ),
+//            IconButton(
+//              icon: const Icon(Icons.stars_outlined),
+//              tooltip: l10n.loyaltyTitle,
+//              onPressed: () => Navigator.push(
+//                  context,
+//                  MaterialPageRoute(
+//                      builder: (_) => const LoyaltySettingsScreen())),
+//            ),
             if (_totalAll > 0)
               _ExportButton(busy: _exporting, onPressed: _export),
           ],
@@ -1102,7 +1119,10 @@ class _CustomerRow extends StatelessWidget {
               Text('₹${c.totalSpend.toStringAsFixed(2)}',
                   style: textTheme.titleSmall
                       ?.copyWith(fontWeight: FontWeight.w700)),
-              Text(l10n.customersBills(c.billCount),
+              Text(
+                  true
+                      ? l10n.customersBills(c.billCount)
+                      : '${l10n.customersBills(c.billCount)} · ${c.tier}',
                   style: textTheme.labelSmall
                       ?.copyWith(color: AppColors.textPrimary)),
             ]),
@@ -1131,6 +1151,304 @@ class _Tag extends StatelessWidget {
                 fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary)),
       );
+}
+
+/// '1990-05-12' → '12 May'; the year is often unknown (stored as 2000).
+String _dayMonth(String ymd) {
+  final d = DateTime.tryParse(ymd);
+  return d == null ? ymd : DateFormat('d MMM').format(d);
+}
+
+/// Edit profile: points balance + recent activity, birthday / anniversary
+/// (day and month only), notes, and a manual points correction.
+class _ProfileDialog extends StatefulWidget {
+  final Customer customer;
+  const _ProfileDialog({required this.customer});
+
+  @override
+  State<_ProfileDialog> createState() => _ProfileDialogState();
+}
+
+class _ProfileDialogState extends State<_ProfileDialog> {
+  late String? _birthday = widget.customer.birthday;
+  late String? _anniversary = widget.customer.anniversary;
+  late final _notes = TextEditingController(text: widget.customer.notes ?? '');
+  final _adjust = TextEditingController();
+  final _reason = TextEditingController();
+  bool _deduct = false;
+  bool _saving = false;
+  bool _tried = false; // show points/reason errors under the fields after a Save tap
+  List<dynamic> _ledger = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    for (final c in [_notes, _adjust, _reason]) {
+      c.addListener(() => setState(() {}));
+    }
+    // Best effort: the dialog works without the history.
+    getLoyaltyLedger(widget.customer.id).then((l) {
+      if (mounted) setState(() => _ledger = l);
+    }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    _notes.dispose();
+    _adjust.dispose();
+    _reason.dispose();
+    super.dispose();
+  }
+
+  bool get _dirty =>
+      _birthday != widget.customer.birthday ||
+      _anniversary != widget.customer.anniversary ||
+      _notes.text.trim() != (widget.customer.notes ?? '') ||
+      _adjust.text.trim().isNotEmpty;
+
+  // Year is never used (messages go out by day and month), so only those are
+  // asked. 2000 is a leap year, so 29 Feb is selectable.
+  Future<String?> _pick(String? current) async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: DateTime.tryParse(current ?? '') ?? DateTime(2000, 1, 1),
+      firstDate: DateTime(2000, 1, 1),
+      lastDate: DateTime(2000, 12, 31),
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
+    );
+    return d == null ? current : DateFormat('yyyy-MM-dd').format(d);
+  }
+
+  Widget _dateTile(IconData icon, String label, String? value,
+      ValueChanged<String?> set) {
+    final l10n = context.l10n;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      leading: Icon(icon, color: AppColors.primary),
+      title: Text(label),
+      subtitle: Text(value == null ? l10n.loyaltyNotSet : _dayMonth(value)),
+      onTap: () async => set(await _pick(value)),
+      trailing: value == null
+          ? const Icon(Icons.edit_calendar_outlined)
+          : IconButton(
+              tooltip: l10n.loyaltyClear,
+              icon: const Icon(Icons.close),
+              onPressed: () => set(null)),
+    );
+  }
+
+  Widget _heading(String text) => Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.space12),
+        child: Text(text,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: AppColors.textSecondary, fontWeight: FontWeight.w600)),
+      );
+
+  Future<void> _save() async {
+    final amount = int.tryParse(_adjust.text.trim()) ?? 0;
+    final reason = _reason.text.trim();
+    if (_adjust.text.trim().isNotEmpty && (amount <= 0 || reason.isEmpty)) {
+      // Inline, not a SnackBar: a SnackBar shows below the dialog and goes unnoticed.
+      setState(() => _tried = true);
+      return;
+    }
+    final delta = _deduct ? -amount : amount;
+    setState(() => _saving = true);
+    try {
+      final notes = _notes.text.trim();
+      await updateCustomerProfile(widget.customer.id,
+          birthday: _birthday,
+          anniversary: _anniversary,
+          notes: notes.isEmpty ? null : notes);
+      final points = delta == 0
+          ? widget.customer.points
+          : await adjustLoyaltyPoints(widget.customer.id, delta, reason);
+      if (!mounted) return;
+      Navigator.pop(
+          context,
+          widget.customer
+              .withProfile(
+                  birthday: _birthday,
+                  anniversary: _anniversary,
+                  notes: notes.isEmpty ? null : notes)
+              .copyWith(points: points));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(sanitizeUiErrorMessage(e)),
+        backgroundColor: AppColors.error,
+      ));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final c = widget.customer;
+    return AlertDialog(
+      title: Text(l10n.loyaltyEditProfile),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  CircleAvatar(
+                    radius: 22,
+                    backgroundColor: AppColors.primaryLight,
+                    child: Text(
+                        (c.name?.trim().isNotEmpty == true ? c.name! : c.phone)
+                            .trim()
+                            .substring(0, 1)
+                            .toUpperCase(),
+                        style: const TextStyle(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 18)),
+                  ),
+                  const SizedBox(width: AppSpacing.space12),
+                  Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                              c.name?.trim().isNotEmpty == true
+                                  ? c.name!
+                                  : c.phone,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700)),
+                          if (c.name?.trim().isNotEmpty == true)
+                            Text(c.phone,
+                                style: const TextStyle(
+                                    color: AppColors.textSecondary)),
+                        ]),
+                  ),
+                ]),
+                const SizedBox(height: AppSpacing.space16),
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: ExpansionTile(
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    leading: const Icon(Icons.stars_rounded,
+                        color: AppColors.primary),
+                    title: Text(l10n.loyaltyBalanceTitle),
+                    subtitle: Text('${c.points}',
+                        style: Theme.of(context)
+                            .textTheme
+                            .headlineSmall
+                            ?.copyWith(fontWeight: FontWeight.w700)),
+                    children: [
+                      if (_ledger.isEmpty)
+                        ListTile(dense: true, title: Text(l10n.loyaltyNoHistory)),
+                      for (final e in _ledger.take(5))
+                        ListTile(
+                          dense: true,
+                          title: Text(
+                              '${(e['points'] as num) > 0 ? '+' : ''}${e['points']}'
+                              '  ${e['note'] ?? e['kind']}'),
+                          subtitle: Text('${e['created_at']}'.split('T').first),
+                        ),
+                    ],
+                  ),
+                ),
+                _heading(l10n.loyaltyDates),
+                const SizedBox(height: AppSpacing.space4),
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Column(children: [
+                    _dateTile(Icons.cake_outlined, l10n.loyaltyBirthday,
+                        _birthday, (v) => setState(() => _birthday = v)),
+                    const Divider(height: 1),
+                    _dateTile(Icons.favorite_border, l10n.loyaltyAnniversary,
+                        _anniversary, (v) => setState(() => _anniversary = v)),
+                  ]),
+                ),
+                _heading(l10n.loyaltyNotes),
+                const SizedBox(height: AppSpacing.space4),
+                TextField(
+                  controller: _notes,
+                  maxLength: 500,
+                  maxLines: 2,
+                  decoration: InputDecoration(
+                      hintText: l10n.loyaltyNotes,
+                      border: const OutlineInputBorder()),
+                ),
+                const SizedBox(height: AppSpacing.space8),
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: ExpansionTile(
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    leading: const Icon(Icons.tune_rounded,
+                        color: AppColors.primary),
+                    title: Text(l10n.loyaltyAdjust),
+                    childrenPadding: const EdgeInsets.fromLTRB(
+                        AppSpacing.space16, 0, AppSpacing.space16, AppSpacing.space16),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SegmentedButton<bool>(
+                        segments: [
+                          ButtonSegment(
+                              value: false,
+                              icon: const Icon(Icons.add),
+                              label: Text(l10n.loyaltyAdd)),
+                          ButtonSegment(
+                              value: true,
+                              icon: const Icon(Icons.remove),
+                              label: Text(l10n.loyaltyDeduct)),
+                        ],
+                        selected: {_deduct},
+                        showSelectedIcon: false,
+                        onSelectionChanged: (s) =>
+                            setState(() => _deduct = s.first),
+                      ),
+                      const SizedBox(height: AppSpacing.space12),
+                      TextField(
+                        controller: _adjust,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        decoration: InputDecoration(
+                            labelText: l10n.loyaltyAdjustPoints,
+                            border: const OutlineInputBorder(),
+                            errorText: _tried &&
+                                    (int.tryParse(_adjust.text.trim()) ?? 0) <= 0
+                                ? l10n.loyaltyAmountInvalid
+                                : null),
+                      ),
+                      const SizedBox(height: AppSpacing.space12),
+                      TextField(
+                        controller: _reason,
+                        maxLength: 200,
+                        decoration: InputDecoration(
+                            labelText: l10n.loyaltyAdjustReason,
+                            border: const OutlineInputBorder(),
+                            errorText: _tried && _reason.text.trim().isEmpty
+                                ? l10n.loyaltyReasonPick
+                                : null),
+                      ),
+                    ],
+                  ),
+                ),
+              ]),
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: _saving ? null : () => Navigator.pop(context),
+            child: Text(MaterialLocalizations.of(context).cancelButtonLabel)),
+        FilledButton(
+            onPressed: _saving || !_dirty ? null : _save,
+            child: Text(l10n.loyaltySave)),
+      ],
+    );
+  }
 }
 
 class _Empty extends StatelessWidget {
@@ -1393,6 +1711,16 @@ class _CustomerBillsScreenState extends ConsumerState<CustomerBillsScreen> {
     }
   }
 
+  Future<void> _editProfile() async {
+    final saved = await showDialog<Customer>(
+      context: context,
+      builder: (_) => _ProfileDialog(customer: _customer),
+    );
+    if (saved == null || !mounted) return;
+    setState(() => _customer = saved);
+    widget.onChanged?.call(saved);
+  }
+
   /// All of this customer's bills — not just the loaded pages — as Excel or
   /// PDF, downloaded or shared.
   Future<void> _export() async {
@@ -1485,6 +1813,25 @@ class _CustomerBillsScreenState extends ConsumerState<CustomerBillsScreen> {
                     style: textTheme.titleSmall
                         ?.copyWith(fontWeight: FontWeight.w700),
                   ),
+//                  Padding(
+//                    padding: const EdgeInsets.only(top: 4),
+//                    child: Text(
+//                      [
+//                        l10n.loyaltyBalance(c.points),
+//                        if (c.birthday != null)
+//                          '${l10n.loyaltyBirthday}: ${_dayMonth(c.birthday!)}',
+//                        if (c.anniversary != null)
+//                          '${l10n.loyaltyAnniversary}: ${_dayMonth(c.anniversary!)}',
+//                      ].join(' · '),
+//                      style: textTheme.bodySmall
+//                          ?.copyWith(color: AppColors.textPrimary),
+//                    ),
+//                  ),
+//                  if (c.notes != null && c.notes!.isNotEmpty)
+//                    Padding(
+//                      padding: const EdgeInsets.only(top: 2),
+//                      child: Text(c.notes!, style: textTheme.bodySmall),
+//                    ),
                   if (c.optedOut)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
@@ -1495,6 +1842,11 @@ class _CustomerBillsScreenState extends ConsumerState<CustomerBillsScreen> {
                 ],
               ),
             ),
+//            IconButton(
+//              icon: const Icon(Icons.edit_outlined),
+//              tooltip: l10n.loyaltyEditProfile,
+//              onPressed: _editProfile,
+//            ),
             OutlinedButton.icon(
               onPressed: _savingOptOut ? null : _toggleOptOut,
               icon: Icon(c.optedOut

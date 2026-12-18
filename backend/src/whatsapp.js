@@ -584,4 +584,40 @@ async function sendReceiptLink({ whatsappMode, phone, shopName, billNumber, rece
   }
 }
 
-module.exports = { sendOtp, verifyOtp, normalisePhone, sendBillLink, sendReceiptLink, logWhatsappSend, sendOnboardingAlert, sendDemoRequest, sendCampaignMessage, campaignText }
+// ─────────────────────────────────────────────────────────────────────────────
+// sendPointsMessage — "you earned N points, balance M" after a paid bill.
+//
+// A Utility template (set WHATSAPP_TPL_POINTS), e.g.
+//   "Thank you for visiting {1}. You earned {2} points. Your balance is {3} points."
+// Never throws — returns { sent, skipped?, error?, campaignId? }.
+// ─────────────────────────────────────────────────────────────────────────────
+async function sendPointsMessage({ phone, shopName, earned, balance }) {
+  const TEMPLATE = process.env.WHATSAPP_TPL_POINTS || ''
+  const normPhone = normalisePhone(phone)
+  if (!normPhone) return { sent: false, error: 'Invalid phone number' }
+  if (!ENABLED) return { sent: false, skipped: true, error: 'WhatsApp sending is disabled' }
+  if (!API_TOKEN || API_TOKEN.startsWith('REPLACE')) {
+    return { sent: false, skipped: true, error: 'API token not configured' }
+  }
+  if (!TEMPLATE || TEMPLATE.startsWith('REPLACE')) {
+    return { sent: false, skipped: true, error: 'Points template not configured' }
+  }
+  let result
+  try {
+    result = await postForm('/whatsapp/SendMessage', {
+      ApiToken:     API_TOKEN,
+      TemplateId:   TEMPLATE,
+      QuickNumber:  normPhone,
+      Sample:       [campaignText(shopName), String(earned), String(balance)].join(','),
+      CampaignName: 'points_earned',
+    })
+  } catch (err) {
+    return { sent: false, error: err.message }
+  }
+  const success = result.IsSuccess === true || result.ErrorCode === 0
+  return success
+    ? { sent: true, campaignId: result.ReturnData }
+    : { sent: false, error: result.ErrorDescription || JSON.stringify(result) }
+}
+
+module.exports = { sendPointsMessage, sendOtp, verifyOtp, normalisePhone, sendBillLink, sendReceiptLink, logWhatsappSend, sendOnboardingAlert, sendDemoRequest, sendCampaignMessage, campaignText }

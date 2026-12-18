@@ -8,8 +8,8 @@ import 'storage.dart';
 import 'models/models.dart' show ChargeSuggestion;
 import 'providers/connectivity_provider.dart';
 
-// const String baseUrl = 'https://vittam.vengurlatech.com/api';
-const String baseUrl = 'https://sir-moderate-geo-taught.trycloudflare.com/api';
+ const String baseUrl = 'https://vittam.vengurlatech.com/api';
+//const String baseUrl = 'https://sir-moderate-geo-taught.trycloudflare.com/api';
 
 const String _genericApiErrorMessage = 'Something went wrong';
 
@@ -1196,7 +1196,8 @@ Future<Map<String, dynamic>> finalizeBill(String id,
     // Warranty details captured at billing time (migration 065) — e.g. a
     // tyre's vehicle KM reading. Covers settling a draft that was held
     // before these were typed in.
-    List<Map<String, String>>? warrantyExtraData}) async {
+    List<Map<String, String>>? warrantyExtraData,
+    String? offerId}) async {
   final body = <String, dynamic>{
     if (paymentMode != null) 'payment_mode': paymentMode,
     if (payments != null) 'payments': payments,
@@ -1231,6 +1232,8 @@ Future<Map<String, dynamic>> updateBillItems(
   String? customerPhone,
   String? customerAddress,
   String? customerGstin,
+  String? customerBirthday,
+  String? customerAnniversary,
   double? discountAmount,
   /// Replaces the draft's additional charges when non-null (an empty list
   /// clears them); null leaves whatever the draft already carries.
@@ -1651,4 +1654,97 @@ Future<void> updateNotifyPrefs(Map<String, bool> prefs) async {
     Uri.parse('$baseUrl/fcm/prefs'),
     body: jsonEncode(prefs),
   ));
+}
+
+// ---------------------------------------------------------------------------
+// Loyalty, automatic messages, campaigns, vouchers (owner screens)
+// ---------------------------------------------------------------------------
+
+/// Saves a customer's birthday / anniversary ('YYYY-MM-DD') and notes. A null
+/// value clears that field.
+Future<void> updateCustomerProfile(String customerId,
+    {String? birthday, String? anniversary, String? notes}) async {
+  _parse(await _authPut(
+    Uri.parse('$baseUrl/customers/$customerId'),
+    body: jsonEncode(
+        {'birthday': birthday, 'anniversary': anniversary, 'notes': notes}),
+  ));
+}
+
+Future<Map<String, dynamic>> getLoyaltySettings() async => Map<String, dynamic>.from(
+    _parse(await _authGet(Uri.parse('$baseUrl/loyalty/settings'))) as Map);
+
+Future<Map<String, dynamic>> saveLoyaltySettings(
+        Map<String, dynamic> settings) async =>
+    Map<String, dynamic>.from(_parse(await _authPut(
+        Uri.parse('$baseUrl/loyalty/settings'),
+        body: jsonEncode(settings))) as Map);
+
+/// Latest points-ledger rows (newest first) for one customer.
+Future<List<dynamic>> getLoyaltyLedger(String customerId) async {
+  final data = _parse(
+      await _authGet(Uri.parse('$baseUrl/loyalty/customers/$customerId')));
+  return List<dynamic>.from((data as Map)['ledger'] as List);
+}
+
+/// Owner adds (+) or removes (−) points by hand. Returns the new balance.
+Future<int> adjustLoyaltyPoints(
+    String customerId, int points, String note) async {
+  final data = _parse(await _authPost(
+    Uri.parse('$baseUrl/loyalty/customers/$customerId/adjust'),
+    body: jsonEncode({'points': points, 'note': note}),
+  ));
+  return ((data as Map)['balance'] as num).toInt();
+}
+
+Future<Map<String, dynamic>> getEngagementSettings() async =>
+    Map<String, dynamic>.from(
+        _parse(await _authGet(Uri.parse('$baseUrl/engagement/settings'))) as Map);
+
+Future<void> saveEngagementSettings(Map<String, dynamic> settings) async {
+  _parse(await _authPut(Uri.parse('$baseUrl/engagement/settings'),
+      body: jsonEncode(settings)));
+}
+
+/// The last automatic messages sent: [{ kind, status, created_at, name, phone }].
+Future<List<dynamic>> getEngagementActivity() async {
+  final data = _parse(await _authGet(Uri.parse('$baseUrl/engagement/activity')));
+  return List<dynamic>.from((data as Map)['items'] as List);
+}
+
+/// Campaign drafts: { items: [{ id, name, message, audience, status, count }] }.
+Future<Map<String, dynamic>> getCampaigns() async => Map<String, dynamic>.from(
+    _parse(await _authGet(Uri.parse('$baseUrl/engagement/campaigns'))) as Map);
+
+Future<void> createCampaign(String name, String message, String audience) async {
+  _parse(await _authPost(Uri.parse('$baseUrl/engagement/campaigns'),
+      body: jsonEncode(
+          {'name': name, 'message': message, 'audience': audience})));
+}
+
+Future<void> updateCampaign(
+    String id, String name, String message, String audience) async {
+  _parse(await _authPut(Uri.parse('$baseUrl/engagement/campaigns/$id'),
+      body: jsonEncode(
+          {'name': name, 'message': message, 'audience': audience})));
+}
+
+Future<void> deleteCampaign(String id) async {
+  _parse(await _authDelete(Uri.parse('$baseUrl/engagement/campaigns/$id')));
+}
+
+/// How many customers a campaign audience group reaches.
+Future<int> getAudienceCount(String group) async {
+  final data = _parse(await _authGet(Uri.parse('$baseUrl/engagement/audience')
+      .replace(queryParameters: {'group': group})));
+  return ((data as Map)['count'] as num).toInt();
+}
+
+/// Unused discount vouchers for a customer phone, best first.
+Future<List<Map<String, dynamic>>> getOffers(String phone) async {
+  final data = _parse(await _authGet(
+      Uri.parse('$baseUrl/offers').replace(queryParameters: {'phone': phone})));
+  return ((data as Map)['offers'] as List)
+      .map((e) => Map<String, dynamic>.from(e as Map))
+      .toList();
 }

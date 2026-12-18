@@ -38,6 +38,7 @@ import 'raster_lab_screen.dart';
 import 'ios_print_bench_screen.dart';
 import 'conflict_resolution_screen.dart';
 import 'customers_screen.dart';
+import 'engagement_screen.dart' show CampaignsScreen;
 import 'history_screen.dart';
 import 'reports_hub_screen.dart';
 import 'vendor_bills_screen.dart';
@@ -545,6 +546,22 @@ class _SettingsContentState extends State<_SettingsContent>
                                 builder: (_) => const CustomersScreen()),
                           ),
                         ),
+//                        // Owner only: the campaigns API is owner-only.
+//                        if (isOwner) ...[
+//                          const SizedBox(height: AppSpacing.space8),
+//                          _buildNavCard(
+//                            context,
+//                            icon: Icons.campaign_outlined,
+//                            iconColor: const Color(0xFFDB2777),
+//                            title: l10n.campaignsTitle,
+//                            subtitle: l10n.campaignsSubtitle,
+//                            onTap: () => Navigator.push(
+//                              context,
+//                              MaterialPageRoute(
+//                                  builder: (_) => const CampaignsScreen()),
+//                            ),
+//                          ),
+//                        ],
                       ],
                       const SizedBox(height: AppSpacing.space8),
                       _buildNavCard(

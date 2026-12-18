@@ -199,6 +199,8 @@ const {
   reverseCollections, attachCreditInfo, DUE,
 } = require('../creditPayments');
 const { upsertCustomer, syncCustomers, canonicalPhone, billPhoneMatch } = require('../customers');
+const loyalty = require('../loyalty');
+const offers = require('../offers');
 
 const router = express.Router();
 
@@ -820,7 +822,7 @@ async function fetchBill(billId, businessId) {
 
 // POST /api/bills
 router.post('/', requireAuth, async (req, res) => {
-  const { items, table_id, customer_name, customer_phone, customer_address, customer_gstin, supply_type, payment_mode, status, client_bill_id, discount_amount, bill_number, round_off, additional_charges, payments, finalized_at, warranty_extra_data, quotation_id } = req.body;
+  const { items, table_id, customer_name, customer_phone, customer_address, customer_gstin, customer_birthday, customer_anniversary, supply_type, payment_mode, status, client_bill_id, discount_amount, bill_number, round_off, additional_charges, payments, finalized_at, warranty_extra_data, quotation_id, redeem_points, offer_id } = req.body;
 
   if (!items || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'items array is required and must not be empty' });
@@ -1038,10 +1040,18 @@ router.post('/', requireAuth, async (req, res) => {
       // tax in proportion (bill-level: tax × discountedNet / subtotal). total is
       // subtotal + the discounted tax, so payable (total − discount) equals
       // discountedNet + discountedTax — the identity round-off/payable rely on.
-      const discountAmount = access === 'lists' ? 0 : parseFloat(Math.min(
+      const manualDiscount = access === 'lists' ? 0 : parseFloat(Math.min(
         Math.max(parseFloat(discount_amount) || 0, 0),
         subtotal,
       ).toFixed(2));
+      // Loyalty points the customer spends (clamped to their balance and the
+      // owner's rules — never rejects the sale). Applied as extra discount so
+      // totals, tax and reports need no special case.
+      const redeemPlan = billStatus === 'finalized' && access !== 'lists'
+        ? await loyalty.planRedeem(transaction, req.user.business_id, customer_phone,
+            parseInt(redeem_points, 10) || 0, { subtotal, headroom: subtotal - manualDiscount })
+        : { customerId: null, points: 0, value: 0 };
+      const discountAmount = parseFloat((manualDiscount + redeemPlan.value).toFixed(2));
       if (subtotal > 0 && discountAmount > 0) {
         taxAmount = parseFloat(
           (taxAmount * (subtotal - discountAmount) / subtotal).toFixed(2));
@@ -1157,6 +1167,8 @@ router.post('/', requireAuth, async (req, res) => {
         `);
 
       const billId = billResult.recordset[0].id;
+      await loyalty.recordRedeem(transaction, req.user.business_id, billId, redeemPlan);
+      if (billStatus === 'finalized') await offers.markUsed(transaction, req.user.business_id, billId, offer_id, customer_phone);
 
       if (split) await insertPayments(transaction.request(), billId, split.rows);
 
@@ -1255,7 +1267,10 @@ router.post('/', requireAuth, async (req, res) => {
 
       // The bill is saved — keep the customers table in step. Not awaited and
       // never throws (customers.js), so it cannot affect this sale.
-      upsertCustomer(req.user.business_id, customer_phone, customer_name, customer_address, customer_gstin);
+      // Points are credited once the customer row exists (the sweep is idempotent).
+      Promise.resolve(upsertCustomer(req.user.business_id, customer_phone, customer_name, customer_address, customer_gstin,
+        { birthday: customer_birthday, anniversary: customer_anniversary }))
+        .then(() => loyalty.sweep(req.user.business_id));
 
       // A bill created already-finalized (the common offline-queue shape: order
       // and settle in one moment) may contain warranty-eligible items. Not
@@ -1296,7 +1311,8 @@ router.post('/', requireAuth, async (req, res) => {
         lineItems,
       );
 
-      return res.status(201).json(created);
+      return res.status(201).json(redeemPlan.points
+        ? { ...created, loyalty_redeemed_points: redeemPlan.points } : created);
     } catch (err) {
       await transaction.rollback();
       throw err;
@@ -1801,7 +1817,7 @@ router.put('/:id/finalize', requireAuth, cashierOrOwner, async (req, res) => {
   // credit ledger all reported the wrong tender. Optional: callers that do not
   // send it keep the stored mode, which is what every offline-queued finalize
   // relies on.
-  const { payment_mode, payments, collect, warranty_extra_data, finalized_at } = req.body || {};
+  const { payment_mode, payments, collect, warranty_extra_data, finalized_at, offer_id } = req.body || {};
   // Optional back-dated sale time (bill-date-picker). Any past date; a future
   // or unparseable one falls back to server time.
   const saleTime = clientSaleTime(finalized_at, Date.now(), Infinity);
@@ -1880,6 +1896,9 @@ router.put('/:id/finalize', requireAuth, cashierOrOwner, async (req, res) => {
       );
     }
 
+    await offers.markUsed(pool, req.user.business_id, req.params.id, offer_id, finalizedRow.customer_phone)
+      .catch((err) => logger.warn({ err }, 'offer mark failed (bill unaffected)'));
+
     const { table_id: tableId, bill_number: billNumber } = finalizedRow;
     if (tableId) {
       await pool.request()
@@ -1909,6 +1928,7 @@ router.put('/:id/finalize', requireAuth, cashierOrOwner, async (req, res) => {
     // A draft just settled may contain warranty-eligible items. Not awaited —
     // see autoCreateWarranties above.
     autoCreateWarranties(req.user.business_id, req.params.id, req.user.user_id);
+    loyalty.sweep(req.user.business_id);
 
     audit.logBillFinalized(
       { user_id: req.user.user_id, user_name: req.user.name || null },
@@ -2233,7 +2253,7 @@ router.put('/:id/add-items', requireAuth, async (req, res) => {
 
 // PUT /api/bills/:id/update-items — replace all items on a draft bill
 router.put('/:id/update-items', requireAuth, async (req, res) => {
-  const { items, customer_name, customer_phone, customer_address, customer_gstin, supply_type, discount_amount, additional_charges } = req.body;
+  const { items, customer_name, customer_phone, customer_address, customer_gstin, customer_birthday, customer_anniversary, supply_type, discount_amount, additional_charges } = req.body;
 
   if (!items || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'items array is required' });
@@ -2590,9 +2610,10 @@ router.put('/:id/update-items', requireAuth, async (req, res) => {
 
     // After commit, not awaited — see customers.js. Uses the stored bill so a
     // name-only edit still knows the phone.
-    if (setCustomerName || setCustomerPhone || setCustomerAddress || setCustomerGstin) {
+    if (setCustomerName || setCustomerPhone || setCustomerAddress || setCustomerGstin || customer_birthday || customer_anniversary) {
       upsertCustomer(req.user.business_id, bill.customer_phone, bill.customer_name,
-        bill.customer_address, bill.customer_gstin);
+        bill.customer_address, bill.customer_gstin,
+        { birthday: customer_birthday, anniversary: customer_anniversary });
     }
 
     audit.logBillItemsUpdated(
@@ -2708,6 +2729,8 @@ router.delete('/:id', requireAuth, cashierOrOwner, async (req, res) => {
       await transaction.rollback();
       throw err;
     }
+
+    loyalty.sweep(req.user.business_id);
 
     audit.logBillVoided(
       { user_id: req.user.user_id, user_name: req.user.name || null },

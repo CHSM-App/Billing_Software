@@ -8781,6 +8781,564 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'View Bill / Checkout'**
   String get menuViewCheckout;
+
+  /// No description provided for @loyaltyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Loyalty points'**
+  String get loyaltyTitle;
+
+  /// No description provided for @loyaltyEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable loyalty points'**
+  String get loyaltyEnabled;
+
+  /// No description provided for @loyaltyEarnPoints.
+  ///
+  /// In en, this message translates to:
+  /// **'Points earned'**
+  String get loyaltyEarnPoints;
+
+  /// No description provided for @loyaltyPerAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'For every spend of (₹)'**
+  String get loyaltyPerAmount;
+
+  /// No description provided for @loyaltyPointValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Value of 1 point (₹)'**
+  String get loyaltyPointValue;
+
+  /// No description provided for @loyaltyMinRedeem.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimum points to redeem'**
+  String get loyaltyMinRedeem;
+
+  /// No description provided for @loyaltyMaxPct.
+  ///
+  /// In en, this message translates to:
+  /// **'Max % of a bill payable with points'**
+  String get loyaltyMaxPct;
+
+  /// No description provided for @loyaltyRuleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Example: 200 points for every ₹1,000 spent. Points count on the amount after discounts, before tax, once the bill is paid.'**
+  String get loyaltyRuleHint;
+
+  /// No description provided for @loyaltySave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get loyaltySave;
+
+  /// No description provided for @loyaltySaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get loyaltySaved;
+
+  /// No description provided for @loyaltyBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'{points} points'**
+  String loyaltyBalance(int points);
+
+  /// No description provided for @loyaltyEditProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit profile'**
+  String get loyaltyEditProfile;
+
+  /// No description provided for @loyaltyBirthday.
+  ///
+  /// In en, this message translates to:
+  /// **'Birthday'**
+  String get loyaltyBirthday;
+
+  /// No description provided for @loyaltyAnniversary.
+  ///
+  /// In en, this message translates to:
+  /// **'Anniversary'**
+  String get loyaltyAnniversary;
+
+  /// No description provided for @loyaltyNotes.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes (favourite dish, table…)'**
+  String get loyaltyNotes;
+
+  /// No description provided for @loyaltyNotSet.
+  ///
+  /// In en, this message translates to:
+  /// **'Not set'**
+  String get loyaltyNotSet;
+
+  /// No description provided for @loyaltyClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get loyaltyClear;
+
+  /// No description provided for @loyaltyAdjust.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust points'**
+  String get loyaltyAdjust;
+
+  /// No description provided for @loyaltyAdjustPoints.
+  ///
+  /// In en, this message translates to:
+  /// **'Points (+ or −)'**
+  String get loyaltyAdjustPoints;
+
+  /// No description provided for @loyaltyAdjustReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get loyaltyAdjustReason;
+
+  /// No description provided for @loyaltyAdjustInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number and a reason'**
+  String get loyaltyAdjustInvalid;
+
+  /// No description provided for @loyaltyAmountInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter points as a whole number'**
+  String get loyaltyAmountInvalid;
+
+  /// No description provided for @loyaltyReasonPick.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a reason'**
+  String get loyaltyReasonPick;
+
+  /// No description provided for @engageTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic messages'**
+  String get engageTitle;
+
+  /// No description provided for @engageIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Send WhatsApp messages at the right moment, once per customer. Everything is off until you switch it on. Customers who opted out never get these.'**
+  String get engageIntro;
+
+  /// No description provided for @engageBirthday.
+  ///
+  /// In en, this message translates to:
+  /// **'Birthday wishes'**
+  String get engageBirthday;
+
+  /// No description provided for @engageAnniversary.
+  ///
+  /// In en, this message translates to:
+  /// **'Anniversary wishes'**
+  String get engageAnniversary;
+
+  /// No description provided for @engageMissYou.
+  ///
+  /// In en, this message translates to:
+  /// **'We miss you'**
+  String get engageMissYou;
+
+  /// No description provided for @engageYearly.
+  ///
+  /// In en, this message translates to:
+  /// **'Yearly visit invitation'**
+  String get engageYearly;
+
+  /// No description provided for @engageBirthdayOffer.
+  ///
+  /// In en, this message translates to:
+  /// **'Birthday discount offer (0 = none)'**
+  String get engageBirthdayOffer;
+
+  /// No description provided for @engageAnniversaryOffer.
+  ///
+  /// In en, this message translates to:
+  /// **'Anniversary discount offer (0 = none)'**
+  String get engageAnniversaryOffer;
+
+  /// No description provided for @engageRegularOffer.
+  ///
+  /// In en, this message translates to:
+  /// **'Regular customer discount offer (0 = none)'**
+  String get engageRegularOffer;
+
+  /// No description provided for @engageOfferDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Offer valid for (days after the occasion)'**
+  String get engageOfferDays;
+
+  /// No description provided for @engageOfferMax.
+  ///
+  /// In en, this message translates to:
+  /// **'Largest discount in ₹ (0 = no limit)'**
+  String get engageOfferMax;
+
+  /// No description provided for @engageOfferFlat.
+  ///
+  /// In en, this message translates to:
+  /// **'Offers are a flat ₹ amount (off = percent)'**
+  String get engageOfferFlat;
+
+  /// No description provided for @offerApplied.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind} offer applied: {text}'**
+  String offerApplied(String kind, String text);
+
+  /// No description provided for @engageNewDish.
+  ///
+  /// In en, this message translates to:
+  /// **'New arrivals you may love'**
+  String get engageNewDish;
+
+  /// No description provided for @engageWording.
+  ///
+  /// In en, this message translates to:
+  /// **'Message'**
+  String get engageWording;
+
+  /// No description provided for @engageResetDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Use default wording'**
+  String get engageResetDefault;
+
+  /// No description provided for @engageDaysBefore.
+  ///
+  /// In en, this message translates to:
+  /// **'Send birthday / anniversary messages this many days ahead'**
+  String get engageDaysBefore;
+
+  /// No description provided for @engageFallbackDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Miss-you after (days) for customers we do not know yet'**
+  String get engageFallbackDays;
+
+  /// No description provided for @engageYearlyDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Yearly invitation days ahead'**
+  String get engageYearlyDays;
+
+  /// No description provided for @engageMax.
+  ///
+  /// In en, this message translates to:
+  /// **'Max automatic messages per customer in 30 days'**
+  String get engageMax;
+
+  /// No description provided for @engageSmartNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Miss-you adapts to each customer: a weekly regular is missed sooner than someone who visits every few months.'**
+  String get engageSmartNote;
+
+  /// No description provided for @engageRunNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Send what is due now'**
+  String get engageRunNow;
+
+  /// No description provided for @engageQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Nothing is due right now} =1{1 message queued} other{{count} messages queued}}'**
+  String engageQueued(int count);
+
+  /// No description provided for @engageActivity.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently sent'**
+  String get engageActivity;
+
+  /// No description provided for @engageNoActivity.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing sent yet'**
+  String get engageNoActivity;
+
+  /// No description provided for @engageRecommended.
+  ///
+  /// In en, this message translates to:
+  /// **'Use recommended setup for my business'**
+  String get engageRecommended;
+
+  /// No description provided for @engageRecommendedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Switches on the automations that suit your business type. Review them, then press Save.'**
+  String get engageRecommendedNote;
+
+  /// No description provided for @engageBirthdayBonus.
+  ///
+  /// In en, this message translates to:
+  /// **'Bonus points with birthday message (0 = none)'**
+  String get engageBirthdayBonus;
+
+  /// No description provided for @engageAnniversaryBonus.
+  ///
+  /// In en, this message translates to:
+  /// **'Bonus points with anniversary message (0 = none)'**
+  String get engageAnniversaryBonus;
+
+  /// No description provided for @loyaltyBalanceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Points balance'**
+  String get loyaltyBalanceTitle;
+
+  /// No description provided for @loyaltyDates.
+  ///
+  /// In en, this message translates to:
+  /// **'Important dates'**
+  String get loyaltyDates;
+
+  /// No description provided for @loyaltyNoHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'No points activity yet'**
+  String get loyaltyNoHistory;
+
+  /// No description provided for @loyaltyAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get loyaltyAdd;
+
+  /// No description provided for @loyaltyDeduct.
+  ///
+  /// In en, this message translates to:
+  /// **'Deduct'**
+  String get loyaltyDeduct;
+
+  /// No description provided for @engageRegular.
+  ///
+  /// In en, this message translates to:
+  /// **'Regular customer thank-you'**
+  String get engageRegular;
+
+  /// No description provided for @engagePointsMsg.
+  ///
+  /// In en, this message translates to:
+  /// **'Points message after each bill'**
+  String get engagePointsMsg;
+
+  /// No description provided for @engagePointsMsgNote.
+  ///
+  /// In en, this message translates to:
+  /// **'WhatsApp: points earned and new balance. Needs Loyalty on.'**
+  String get engagePointsMsgNote;
+
+  /// No description provided for @engageRegularBonus.
+  ///
+  /// In en, this message translates to:
+  /// **'Bonus points for regulars, monthly (0 = none)'**
+  String get engageRegularBonus;
+
+  /// No description provided for @engageRegularVisits.
+  ///
+  /// In en, this message translates to:
+  /// **'Visits in 90 days to count as a regular'**
+  String get engageRegularVisits;
+
+  /// No description provided for @campaignCreateTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a campaign'**
+  String get campaignCreateTitle;
+
+  /// No description provided for @campaignCreateNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved as a draft. Nothing is sent to customers.'**
+  String get campaignCreateNote;
+
+  /// No description provided for @campaignName.
+  ///
+  /// In en, this message translates to:
+  /// **'Campaign name'**
+  String get campaignName;
+
+  /// No description provided for @campaignMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Message to customers'**
+  String get campaignMessage;
+
+  /// No description provided for @campaignAudienceAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Everyone'**
+  String get campaignAudienceAll;
+
+  /// No description provided for @campaignAudienceRegular.
+  ///
+  /// In en, this message translates to:
+  /// **'Regular customers'**
+  String get campaignAudienceRegular;
+
+  /// No description provided for @campaignAudienceLapsed.
+  ///
+  /// In en, this message translates to:
+  /// **'Not visited lately'**
+  String get campaignAudienceLapsed;
+
+  /// No description provided for @campaignCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Create campaign'**
+  String get campaignCreate;
+
+  /// No description provided for @campaignDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft'**
+  String get campaignDraft;
+
+  /// No description provided for @campaignNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New campaign'**
+  String get campaignNew;
+
+  /// No description provided for @campaignEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No campaigns yet. Tap + to create one.'**
+  String get campaignEmpty;
+
+  /// No description provided for @campaignDeleteConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this draft campaign?'**
+  String get campaignDeleteConfirm;
+
+  /// No description provided for @campaignsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Campaigns'**
+  String get campaignsTitle;
+
+  /// No description provided for @campaignsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Write a message, choose who it is for, save it as a draft'**
+  String get campaignsSubtitle;
+
+  /// No description provided for @campaignEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get campaignEdit;
+
+  /// No description provided for @campaignPreviewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'What the customer sees'**
+  String get campaignPreviewTitle;
+
+  /// No description provided for @campaignSaveChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Save changes'**
+  String get campaignSaveChanges;
+
+  /// No description provided for @campaignCancelEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel editing'**
+  String get campaignCancelEdit;
+
+  /// No description provided for @campaignSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Campaign saved as a draft'**
+  String get campaignSaved;
+
+  /// No description provided for @campaignDrafts.
+  ///
+  /// In en, this message translates to:
+  /// **'Your campaigns'**
+  String get campaignDrafts;
+
+  /// No description provided for @campaignGoalWinback.
+  ///
+  /// In en, this message translates to:
+  /// **'Win back customers'**
+  String get campaignGoalWinback;
+
+  /// No description provided for @campaignGoalLoyal.
+  ///
+  /// In en, this message translates to:
+  /// **'Thank regulars'**
+  String get campaignGoalLoyal;
+
+  /// No description provided for @campaignGoalOffer.
+  ///
+  /// In en, this message translates to:
+  /// **'New offer'**
+  String get campaignGoalOffer;
+
+  /// No description provided for @campaignIdeaWinback.
+  ///
+  /// In en, this message translates to:
+  /// **'We miss you, come back and visit us this week'**
+  String get campaignIdeaWinback;
+
+  /// No description provided for @campaignIdeaLoyal.
+  ///
+  /// In en, this message translates to:
+  /// **'Thank you for being a regular customer'**
+  String get campaignIdeaLoyal;
+
+  /// No description provided for @campaignAudience.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} customers would get this. Nothing is sent from here.'**
+  String campaignAudience(int count);
+
+  /// No description provided for @captionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Write a caption'**
+  String get captionTitle;
+
+  /// No description provided for @captionNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Describe your offer and get ready-to-use captions. This only writes text; nothing is sent to customers.'**
+  String get captionNote;
+
+  /// No description provided for @captionIdeaLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'What do you want to promote? (e.g. Sunday 20% off on pizzas)'**
+  String get captionIdeaLabel;
+
+  /// No description provided for @captionGenerate.
+  ///
+  /// In en, this message translates to:
+  /// **'Write captions'**
+  String get captionGenerate;
+
+  /// No description provided for @captionCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Caption copied'**
+  String get captionCopied;
 }
 
 class _AppLocalizationsDelegate

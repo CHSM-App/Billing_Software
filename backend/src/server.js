@@ -304,6 +304,10 @@ app.use('/api/raw-materials', require('./routes/raw_materials'));
 app.use('/api/bills', require('./routes/bills'));
 app.use('/api/credit', require('./routes/credit'));
 app.use('/api/customers', require('./routes/customers'));
+app.use('/api/loyalty', require('./routes/loyalty'));
+app.use('/api/engagement', require('./routes/engagement'));
+app.use('/api/offers', require('./routes/offers'));
+app.use('/internal/engagement', require('./routes/engagement').internal);
 app.use('/api/warranties', require('./routes/warranties'));
 app.use('/api/warranty-field-templates', require('./routes/warranty_field_templates'));
 app.use('/receipt',  require('./routes/receipt'));
@@ -396,6 +400,7 @@ if (process.env.NODE_ENV !== 'test') {
   const server = app.listen(PORT, '0.0.0.0', () => {
     logger.info({ port: PORT }, 'server listening');
   });
+  require('./engagement').startScheduler();
   // Attach the WebSocket server for real-time updates (kitchen/tables/drafts).
   try {
     require('./realtime').attach(server);
