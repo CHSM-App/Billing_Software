@@ -112,7 +112,8 @@ function buildListFilter(query) {
 // dominant cost of these screens (~90 ms to the hosted DB), not the query.
 const AGG_INTO_TEMP = `
   SET NOCOUNT ON;
-  SELECT c.id, c.name, c.phone, c.opted_out,
+  SELECT c.id, c.name, c.phone, c.opted_out, c.birthday, c.anniversary, c.notes,
+         (SELECT ISNULL(SUM(points), 0) FROM loyalty_ledger WHERE customer_id = c.id) AS points,
          v.bill_count, v.total_spend, v.last_visit
   INTO #agg
   FROM customers c
@@ -303,6 +304,44 @@ router.put('/:id/opt-out', async (req, res) => {
   }
 });
 
+// PUT /api/customers/:id   { birthday, anniversary, notes }  (each optional; null/'' clears)
+// Dates are YYYY-MM-DD; the app sends year 2000 when the year is unknown.
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+router.put('/:id', async (req, res) => {
+  if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: 'Customer not found' });
+  const body = req.body || {};
+  const sets = [];
+  const r = pool.request()
+    .input('id', sql.UniqueIdentifier, req.params.id)
+    .input('business_id', sql.UniqueIdentifier, req.user.business_id);
+  for (const key of ['birthday', 'anniversary']) {
+    if (body[key] === undefined) continue;
+    const v = body[key] === null || body[key] === '' ? null : String(body[key]);
+    if (v !== null && (!DATE_RE.test(v) || Number.isNaN(Date.parse(v)))) {
+      return res.status(400).json({ error: `${key} must be a date (YYYY-MM-DD)` });
+    }
+    r.input(key, sql.Date, v);
+    sets.push(`${key} = @${key}`);
+  }
+  if (body.notes !== undefined) {
+    const n = body.notes === null ? '' : String(body.notes).trim();
+    if (n.length > 500) return res.status(400).json({ error: 'notes must be at most 500 characters' });
+    r.input('notes', sql.NVarChar(500), n || null);
+    sets.push('notes = @notes');
+  }
+  if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+  try {
+    await poolConnect;
+    const out = await r.query(`UPDATE customers SET ${sets.join(', ')}, updated_at = GETUTCDATE()
+      WHERE id = @id AND business_id = @business_id`);
+    if (!out.rowsAffected[0]) return res.status(404).json({ error: 'Customer not found' });
+    return res.json({ ok: true });
+  } catch (err) {
+    logger.error({ err }, 'customer update error');
+    return res.status(500).json({ error: 'Failed to update customer' });
+  }
+});
+
 // POST /api/customers/message   { customer_ids: [...], message }
 // Queues one WhatsApp message per selected customer and returns 202 at once;
 // sending carries on in the background, each result recorded in
@@ -408,7 +447,7 @@ router.post('/message', whatsappLimiter, async (req, res) => {
 async function sendQueued(rows, shopName, message) {
   for (const row of rows) {
     try {
-      const r = await sendCampaignMessage({ phone: row.phone, shopName, message });
+      const r = await sendCampaignMessage({ phone: row.phone, shopName, message: row.message ?? message });
       const status = r.sent ? 'sent' : r.skipped ? 'skipped' : 'failed';
       await pool.request()
         .input('id', sql.UniqueIdentifier, row.id)

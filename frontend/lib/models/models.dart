@@ -1303,6 +1303,13 @@ class Customer {
   final double totalSpend;
   final DateTime? lastVisit;
 
+  /// Loyalty balance, and the profile the owner fills in (dates are
+  /// 'YYYY-MM-DD'; the year is 2000 when unknown).
+  final int points;
+  final String? birthday;
+  final String? anniversary;
+  final String? notes;
+
   Customer({
     required this.id,
     required this.name,
@@ -1311,13 +1318,21 @@ class Customer {
     required this.billCount,
     required this.totalSpend,
     this.lastVisit,
+    this.points = 0,
+    this.birthday,
+    this.anniversary,
+    this.notes,
   });
 
   /// Name, or the phone when no name was ever recorded.
   String get displayName =>
       (name != null && name!.trim().isNotEmpty) ? name!.trim() : phone;
 
-  Customer copyWith({bool? optedOut}) => Customer(
+  /// Computed from visits, never stored. shortcut: fixed cut-offs (5 / 15
+  /// visits), make them owner settings if businesses want different tiers.
+  String? get tier => billCount >= 15 ? 'VIP' : billCount >= 5 ? 'Regular' : null;
+
+  Customer copyWith({bool? optedOut, int? points}) => Customer(
         id: id,
         name: name,
         phone: phone,
@@ -1325,6 +1340,26 @@ class Customer {
         billCount: billCount,
         totalSpend: totalSpend,
         lastVisit: lastVisit,
+        points: points ?? this.points,
+        birthday: birthday,
+        anniversary: anniversary,
+        notes: notes,
+      );
+
+  /// The profile as saved (null clears a field) — copyWith cannot clear.
+  Customer withProfile({String? birthday, String? anniversary, String? notes}) =>
+      Customer(
+        id: id,
+        name: name,
+        phone: phone,
+        optedOut: optedOut,
+        billCount: billCount,
+        totalSpend: totalSpend,
+        lastVisit: lastVisit,
+        points: points,
+        birthday: birthday,
+        anniversary: anniversary,
+        notes: notes,
       );
 
   factory Customer.fromJson(Map<String, dynamic> j) => Customer(
@@ -1337,7 +1372,15 @@ class Customer {
         lastVisit: j['last_visit'] != null
             ? DateTime.tryParse(j['last_visit'].toString())
             : null,
+        points: (j['points'] as num?)?.toInt() ?? 0,
+        birthday: _dateOnly(j['birthday']),
+        anniversary: _dateOnly(j['anniversary']),
+        notes: j['notes'] as String?,
       );
+
+  // The server sends a DATE as an ISO timestamp; keep the calendar day only.
+  static String? _dateOnly(Object? v) =>
+      v?.toString().split('T').first;
 }
 
 /// One labeled value on a [Warranty] record — either one of the shop's

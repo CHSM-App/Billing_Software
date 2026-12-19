@@ -5007,4 +5007,313 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get menuViewCheckout => 'View Bill / Checkout';
+
+  @override
+  String get loyaltyTitle => 'Loyalty points';
+
+  @override
+  String get loyaltyEnabled => 'Enable loyalty points';
+
+  @override
+  String get loyaltyEarnPoints => 'Points earned';
+
+  @override
+  String get loyaltyPerAmount => 'For every spend of (₹)';
+
+  @override
+  String get loyaltyPointValue => 'Value of 1 point (₹)';
+
+  @override
+  String get loyaltyMinRedeem => 'Minimum points to redeem';
+
+  @override
+  String get loyaltyMaxPct => 'Max % of a bill payable with points';
+
+  @override
+  String get loyaltyRuleHint =>
+      'Example: 200 points for every ₹1,000 spent. Points count on the amount after discounts, before tax, once the bill is paid.';
+
+  @override
+  String get loyaltySave => 'Save';
+
+  @override
+  String get loyaltySaved => 'Saved';
+
+  @override
+  String loyaltyBalance(int points) {
+    return '$points points';
+  }
+
+  @override
+  String get loyaltyEditProfile => 'Edit profile';
+
+  @override
+  String get loyaltyBirthday => 'Birthday';
+
+  @override
+  String get loyaltyAnniversary => 'Anniversary';
+
+  @override
+  String get loyaltyNotes => 'Notes (favourite dish, table…)';
+
+  @override
+  String get loyaltyNotSet => 'Not set';
+
+  @override
+  String get loyaltyClear => 'Clear';
+
+  @override
+  String get loyaltyAdjust => 'Adjust points';
+
+  @override
+  String get loyaltyAdjustPoints => 'Points (+ or −)';
+
+  @override
+  String get loyaltyAdjustReason => 'Reason';
+
+  @override
+  String get loyaltyAdjustInvalid => 'Enter a whole number and a reason';
+
+  @override
+  String get loyaltyAmountInvalid => 'Enter points as a whole number';
+
+  @override
+  String get loyaltyReasonPick => 'Enter a reason';
+
+  @override
+  String get engageTitle => 'Automatic messages';
+
+  @override
+  String get engageIntro =>
+      'Send WhatsApp messages at the right moment, once per customer. Everything is off until you switch it on. Customers who opted out never get these.';
+
+  @override
+  String get engageBirthday => 'Birthday wishes';
+
+  @override
+  String get engageAnniversary => 'Anniversary wishes';
+
+  @override
+  String get engageMissYou => 'We miss you';
+
+  @override
+  String get engageYearly => 'Yearly visit invitation';
+
+  @override
+  String get engageBirthdayOffer => 'Birthday discount offer (0 = none)';
+
+  @override
+  String get engageAnniversaryOffer => 'Anniversary discount offer (0 = none)';
+
+  @override
+  String get engageRegularOffer => 'Regular customer discount offer (0 = none)';
+
+  @override
+  String get engageOfferDays => 'Offer valid for (days after the occasion)';
+
+  @override
+  String get engageOfferMax => 'Largest discount in ₹ (0 = no limit)';
+
+  @override
+  String get engageOfferFlat => 'Offers are a flat ₹ amount (off = percent)';
+
+  @override
+  String offerApplied(String kind, String text) {
+    return '$kind offer applied: $text';
+  }
+
+  @override
+  String get engageNewDish => 'New arrivals you may love';
+
+  @override
+  String get engageWording => 'Message';
+
+  @override
+  String get engageResetDefault => 'Use default wording';
+
+  @override
+  String get engageDaysBefore =>
+      'Send birthday / anniversary messages this many days ahead';
+
+  @override
+  String get engageFallbackDays =>
+      'Miss-you after (days) for customers we do not know yet';
+
+  @override
+  String get engageYearlyDays => 'Yearly invitation days ahead';
+
+  @override
+  String get engageMax => 'Max automatic messages per customer in 30 days';
+
+  @override
+  String get engageSmartNote =>
+      'Miss-you adapts to each customer: a weekly regular is missed sooner than someone who visits every few months.';
+
+  @override
+  String get engageRunNow => 'Send what is due now';
+
+  @override
+  String engageQueued(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count messages queued',
+      one: '1 message queued',
+      zero: 'Nothing is due right now',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get engageActivity => 'Recently sent';
+
+  @override
+  String get engageNoActivity => 'Nothing sent yet';
+
+  @override
+  String get engageRecommended => 'Use recommended setup for my business';
+
+  @override
+  String get engageRecommendedNote =>
+      'Switches on the automations that suit your business type. Review them, then press Save.';
+
+  @override
+  String get engageBirthdayBonus =>
+      'Bonus points with birthday message (0 = none)';
+
+  @override
+  String get engageAnniversaryBonus =>
+      'Bonus points with anniversary message (0 = none)';
+
+  @override
+  String get loyaltyBalanceTitle => 'Points balance';
+
+  @override
+  String get loyaltyDates => 'Important dates';
+
+  @override
+  String get loyaltyNoHistory => 'No points activity yet';
+
+  @override
+  String get loyaltyAdd => 'Add';
+
+  @override
+  String get loyaltyDeduct => 'Deduct';
+
+  @override
+  String get engageRegular => 'Regular customer thank-you';
+
+  @override
+  String get engagePointsMsg => 'Points message after each bill';
+
+  @override
+  String get engagePointsMsgNote =>
+      'WhatsApp: points earned and new balance. Needs Loyalty on.';
+
+  @override
+  String get engageRegularBonus =>
+      'Bonus points for regulars, monthly (0 = none)';
+
+  @override
+  String get engageRegularVisits => 'Visits in 90 days to count as a regular';
+
+  @override
+  String get campaignCreateTitle => 'Create a campaign';
+
+  @override
+  String get campaignCreateNote =>
+      'Saved as a draft. Nothing is sent to customers.';
+
+  @override
+  String get campaignName => 'Campaign name';
+
+  @override
+  String get campaignMessage => 'Message to customers';
+
+  @override
+  String get campaignAudienceAll => 'Everyone';
+
+  @override
+  String get campaignAudienceRegular => 'Regular customers';
+
+  @override
+  String get campaignAudienceLapsed => 'Not visited lately';
+
+  @override
+  String get campaignCreate => 'Create campaign';
+
+  @override
+  String get campaignDraft => 'Draft';
+
+  @override
+  String get campaignNew => 'New campaign';
+
+  @override
+  String get campaignEmpty => 'No campaigns yet. Tap + to create one.';
+
+  @override
+  String get campaignDeleteConfirm => 'Delete this draft campaign?';
+
+  @override
+  String get campaignsTitle => 'Campaigns';
+
+  @override
+  String get campaignsSubtitle =>
+      'Write a message, choose who it is for, save it as a draft';
+
+  @override
+  String get campaignEdit => 'Edit';
+
+  @override
+  String get campaignPreviewTitle => 'What the customer sees';
+
+  @override
+  String get campaignSaveChanges => 'Save changes';
+
+  @override
+  String get campaignCancelEdit => 'Cancel editing';
+
+  @override
+  String get campaignSaved => 'Campaign saved as a draft';
+
+  @override
+  String get campaignDrafts => 'Your campaigns';
+
+  @override
+  String get campaignGoalWinback => 'Win back customers';
+
+  @override
+  String get campaignGoalLoyal => 'Thank regulars';
+
+  @override
+  String get campaignGoalOffer => 'New offer';
+
+  @override
+  String get campaignIdeaWinback =>
+      'We miss you, come back and visit us this week';
+
+  @override
+  String get campaignIdeaLoyal => 'Thank you for being a regular customer';
+
+  @override
+  String campaignAudience(int count) {
+    return '$count customers would get this. Nothing is sent from here.';
+  }
+
+  @override
+  String get captionTitle => 'Write a caption';
+
+  @override
+  String get captionNote =>
+      'Describe your offer and get ready-to-use captions. This only writes text; nothing is sent to customers.';
+
+  @override
+  String get captionIdeaLabel =>
+      'What do you want to promote? (e.g. Sunday 20% off on pizzas)';
+
+  @override
+  String get captionGenerate => 'Write captions';
+
+  @override
+  String get captionCopied => 'Caption copied';
 }

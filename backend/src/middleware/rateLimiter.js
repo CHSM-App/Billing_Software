@@ -365,4 +365,15 @@ const billingIntegrationLimiter = rateLimit({
   skipSuccessfulRequests: true,
 });
 
-module.exports = { globalLimiter, globalKey, globalMax, healthLimiter, whatsappLimiter, purchaseScanLimiter, loginLimiter, loginIpFailLimiter, otpPhoneDailyLimiter, registerLimiter, registerAccountLimiter, refreshLimiter, deletionLimiter, demoLimiter, otpSendLimiter, otpVerifyLimiter, publicPageLimiter, pdfLimiter, adminLoginLimiter, billingIntegrationLimiter };
+// Caption generation costs an AI call; 20/hour is plenty for an owner drafting posts.
+const captionLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: globalKey,
+  message: 'Too many caption requests. Please try again in a little while.',
+  handler: onLimitReached,
+});
+
+module.exports = { captionLimiter, globalLimiter, globalKey, globalMax, healthLimiter, whatsappLimiter, purchaseScanLimiter, loginLimiter, loginIpFailLimiter, otpPhoneDailyLimiter, registerLimiter, registerAccountLimiter, refreshLimiter, deletionLimiter, demoLimiter, otpSendLimiter, otpVerifyLimiter, publicPageLimiter, pdfLimiter, adminLoginLimiter, billingIntegrationLimiter };

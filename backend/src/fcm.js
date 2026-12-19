@@ -545,7 +545,27 @@ async function sendBillVoidedNotification(pool, sql, businessId, info = {}) {
   }
 }
 
+// Heads-up to the owners: guests with a birthday coming up (and their usual table).
+async function sendBirthdayNotification(pool, sql, businessId, guests) {
+  const messaging = getMessaging();
+  if (!messaging || !guests.length) return;
+  const r = await pool.request().input('business_id', sql.UniqueIdentifier, businessId).query(`
+    SELECT ft.token FROM fcm_tokens ft JOIN users u ON u.id = ft.user_id
+    WHERE ft.business_id = @business_id AND u.role = 'owner'`);
+  const tokens = r.recordset.map((x) => x.token);
+  if (!tokens.length) return;
+  await messaging.sendEachForMulticast({
+    notification: {
+      title: 'Birthdays coming up 🎂',
+      body: guests.slice(0, 5).join(', ') + (guests.length > 5 ? ` +${guests.length - 5} more` : ''),
+    },
+    data: { type: 'birthday_guests' },
+    tokens,
+  });
+}
+
 module.exports = {
+  sendBirthdayNotification,
   sendBillVoidedNotification,
   sendLowStockNotification,
   lowStockText,

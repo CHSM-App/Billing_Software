@@ -23,6 +23,13 @@ jest.mock('../../src/customers', () => ({
   syncCustomers: jest.fn(() => Promise.resolve()),
 }));
 
+// Points sweep is fire-and-forget after commit and would race the queued DB
+// mocks below; covered in loyalty.test.js.
+jest.mock('../../src/loyalty', () => ({
+  ...jest.requireActual('../../src/loyalty'),
+  sweep: jest.fn(() => Promise.resolve()),
+}));
+
 // Mock audit module — fire-and-forget, no need to test here
 jest.mock('../../src/audit', () => ({
   logBillCreated: jest.fn(),

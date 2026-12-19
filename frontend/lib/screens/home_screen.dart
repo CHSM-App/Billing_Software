@@ -1,4 +1,5 @@
 import 'dart:async' show Completer, Timer, unawaited;
+import 'package:intl/intl.dart' show DateFormat;
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show DragStartBehavior;
@@ -155,6 +156,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // customer section is open; opens on tap or when a draft / picked customer
   // already has them.
   bool _showMoreCustomerFields = false;
+  // Day + month only (year 2000), YYYY-MM-DD — saved on the customer with the bill.
+  String? _customerBirthday;
+  String? _customerAnniversary;
   // Rows for the ad-hoc "extra details" section under the customer fields —
   // e.g. a tyre's vehicle KM reading, available on every bill. Pre-filled
   // with the shop's default labels (Billing Setup) once per sale.
@@ -400,6 +404,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _customerPhoneController.addListener(_onPhoneChangedForCredit);
     _customerNameController.addListener(_onCustomerChangedForKnown);
     _customerPhoneController.addListener(_onCustomerChangedForKnown);
+//    _customerPhoneController.addListener(_onPhoneForOffers);
     // Auto-scroll focused field above the keyboard
     _customerNameFocus.addListener(() {
       if (_customerNameFocus.hasFocus) _ensureVisible(_customerNameKey);
@@ -2446,6 +2451,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         customerPhone: customerPhone,
         customerAddress: customerAddress,
         customerGstin: customerGstin,
+         customerBirthday: _customerBirthday,
+        customerAnniversary: _customerAnniversary,
         discountAmount: discountAmount,
         additionalCharges: additionalCharges,
         priceListId: priceListId,
@@ -2461,6 +2468,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       if (customerPhone != null) 'customer_phone': customerPhone,
       if (customerAddress != null) 'customer_address': customerAddress,
       if (customerGstin != null) 'customer_gstin': customerGstin,
+      if (_customerBirthday != null) 'customer_birthday': _customerBirthday,
+      if (_customerAnniversary != null)
+        'customer_anniversary': _customerAnniversary,
       if (discountAmount > 0) 'discount_amount': discountAmount,
       if (additionalCharges.isNotEmpty)
         'additional_charges': additionalCharges,
@@ -3173,6 +3183,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void _clearCustomerExtras() {
     _customerAddressController.clear();
     _customerGstinController.clear();
+    _customerBirthday = null;
+    _customerAnniversary = null;
     _showMoreCustomerFields = false;
     final newLabels = adHocWarrantyLabels(_warrantyRows);
     if (newLabels.isNotEmpty) rememberWarrantyLabels(newLabels);
@@ -3300,6 +3312,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
+  // Day + month picker; 2000 is a leap year so 29 Feb works. Tap again to change,
+  // long-press to clear.
+  Widget _dateButton(String label, IconData icon, String? value,
+      ValueChanged<String?> set) {
+    final d = DateTime.tryParse(value ?? '');
+    return OutlinedButton.icon(
+      icon: Icon(icon, size: 16),
+      label: Text(d == null ? label : '$label: ${DateFormat('d MMM').format(d)}',
+          overflow: TextOverflow.ellipsis),
+      onLongPress: () => set(null),
+      onPressed: () async {
+        final p = await showDatePicker(
+          context: context,
+          initialDate: d ?? DateTime(2000, 1, 1),
+          firstDate: DateTime(2000, 1, 1),
+          lastDate: DateTime(2000, 12, 31),
+          initialEntryMode: DatePickerEntryMode.calendarOnly,
+        );
+        if (p != null) set(DateFormat('yyyy-MM-dd').format(p));
+      },
+    );
+  }
+
   /// "More details" under the phone field: the customer's address, GSTIN and
   /// ad-hoc extra-detail rows, folded until tapped. [setLocal] repaints the
   /// host (panel or sheet).
@@ -3365,6 +3400,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             size: 16, color: AppColors.textSecondary),
                       ),
                     ),
+//                    const SizedBox(height: AppSpacing.space8),
+//                    Row(children: [
+//                      Expanded(
+//                          child: _dateButton(l10n.loyaltyBirthday,
+//                              Icons.cake_outlined, _customerBirthday,
+//                              (v) => setLocal(() => _customerBirthday = v))),
+//                      const SizedBox(width: AppSpacing.space8),
+//                      Expanded(
+//                          child: _dateButton(l10n.loyaltyAnniversary,
+//                              Icons.favorite_border, _customerAnniversary,
+//                              (v) => setLocal(() => _customerAnniversary = v))),
+//                    ]),
                     // Waiters take orders; warranty/extra details are entered
                     // by whoever settles the bill.
                     if (ref.watch(userRoleProvider) != 'server')
@@ -3491,6 +3538,57 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   /// complete, else by an exact name match that only one customer has. Owner
   /// only, and only while the Customers feature is on — that is who can open
   /// their bills.
+  // ── Discount vouchers ──────────────────────────────────────────────────────
+  String? _appliedOfferId;
+  String _offerPhone = '';
+
+  /// A full phone number → look up that customer's vouchers and offer the first.
+  void _onPhoneForOffers() {
+    final phone = _customerPhoneController.text.trim();
+    if (phone == _offerPhone) return;
+    _appliedOfferId = null;
+    _offerPhone = RegExp(r'^\d{10}$').hasMatch(phone) ? phone : '';
+    if (_offerPhone.isNotEmpty) unawaited(_loadOffers(phone));
+  }
+
+  Future<void> _loadOffers(String phone) async {
+    try {
+      final offers = await getOffers(phone);
+      if (!mounted || _offerPhone != phone || offers.isEmpty) return;
+      final o = offers.first;
+      final l10n = context.l10n;
+      final kind = o['kind'] == 'birthday'
+          ? l10n.engageBirthday
+          : o['kind'] == 'anniversary'
+              ? l10n.engageAnniversary
+              : l10n.engageRegularOffer;
+      final value = double.tryParse('${o['value']}') ?? 0;
+      final text = o['type'] == 'flat'
+          ? '₹${value.toStringAsFixed(0)}'
+          : '${value.toStringAsFixed(0)}%';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('$kind: $text'),
+        duration: const Duration(seconds: 10),
+        action: SnackBarAction(
+            label: l10n.customersApply, onPressed: () => _applyOffer(o)),
+      ));
+    } catch (_) {
+      // Offline or not allowed: billing carries on without vouchers.
+    }
+  }
+
+  void _applyOffer(Map<String, dynamic> o) {
+    final net = ref.read(cartSubtotalProvider);
+    final value = double.tryParse('${o['value']}') ?? 0;
+    final cap = double.tryParse('${o['max_amount'] ?? 0}') ?? 0;
+    var amt = o['type'] == 'flat' ? value : net * value / 100;
+    if (cap > 0 && amt > cap) amt = cap;
+    if (amt > net) amt = net;
+    if (amt <= 0) return;
+    _appliedOfferId = o['id'] as String;
+    _discountAmtController.text = amt.toStringAsFixed(2);
+  }
+
   void _onCustomerChangedForKnown() {
     final name = _customerNameController.text.trim();
     final phone = _customerPhoneController.text.trim();
@@ -3741,6 +3839,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           customerPhone: _customerPhoneController.text.trim().nullIfEmpty,
           customerAddress: _customerAddress,
           customerGstin: _customerGstin,
+          customerBirthday: _customerBirthday,
+          customerAnniversary: _customerAnniversary,
           discountAmount:
               double.tryParse(_discountAmtController.text.trim()) ?? 0.0,
           additionalCharges: additionalCharges,
@@ -3751,7 +3851,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             paymentMode: _paymentMode,
             payments: _splitPaymentsJson,
             collect: _collectMap,
-            warrantyExtraData: _warrantyExtraDataPayload);
+            warrantyExtraData: _warrantyExtraDataPayload,
+            offerId: _appliedOfferId);
       } else {
         final draft = await createBill({
           'items': _cartPayload,
@@ -3762,6 +3863,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             'customer_phone': _customerPhoneController.text.trim(),
           if (_customerAddress != null) 'customer_address': _customerAddress,
           if (_customerGstin != null) 'customer_gstin': _customerGstin,
+          if (_customerBirthday != null) 'customer_birthday': _customerBirthday,
+          if (_customerAnniversary != null)
+            'customer_anniversary': _customerAnniversary,
           'payment_mode': _draftMode,
           'status': 'draft',
           'price_list_id': _priceListId,
@@ -3776,7 +3880,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             paymentMode: _paymentMode,
             payments: _splitPaymentsJson,
             collect: _collectMap,
-            warrantyExtraData: _warrantyExtraDataPayload);
+            warrantyExtraData: _warrantyExtraDataPayload,
+            offerId: _appliedOfferId);
       }
       // Old dues ticked for collection were paid off by the server in the
       // same transaction, and this bill carries them as "Prev. due" lines —
