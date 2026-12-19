@@ -9,6 +9,7 @@ import '../providers.dart';
 import '../providers/open_drafts_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/tab_selectable.dart';
 import '../widgets/shell_app_bar.dart';
 import '../widgets/skeletons.dart';
 import 'home_screen.dart';
@@ -662,7 +663,10 @@ class _DraftTicketState extends State<_DraftTicket> {
     // billing page's swipe-to-add: the card travels at most [_maxDrag], fires
     // past [_threshold], and springs back.
     final armed = _dragDx > _threshold;
-    return ClipRRect(
+    // Windows: Tab between tickets, Enter opens the bill.
+    return TabSelectable(
+      onSelect: widget.onOpen,
+      child: ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.medium),
       child: Stack(
         children: [
@@ -708,6 +712,7 @@ class _DraftTicketState extends State<_DraftTicket> {
           ),
         ],
       ),
+    ),
     );
   }
 

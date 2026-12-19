@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/bottom_nav_bar.dart';
 import '../widgets/floating_bar_physics.dart';
 import '../widgets/shell_app_bar.dart';
+import '../widgets/tab_selectable.dart' show tabSelectablePageChanged;
 import 'tables_screen.dart';
 import 'open_drafts_screen.dart';
 import 'credit_screen.dart';
@@ -208,7 +209,11 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen>
     );
     // Rebuild on tab change so the FAB shows/hides with the active sub-tab.
     _tabController!.addListener(() {
-      if (!_tabController!.indexIsChanging) return;
+      if (!_tabController!.indexIsChanging) {
+        // Settled on a sub-tab: its first card takes keyboard focus.
+        tabSelectablePageChanged.value++;
+        return;
+      }
       _header.show(); // the next sub-tab's list has its own scroll position
       setState(() {});
     });

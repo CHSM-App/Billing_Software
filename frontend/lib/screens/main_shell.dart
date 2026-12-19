@@ -30,6 +30,7 @@ import 'login_screen.dart';
 import 'terms_accept_screen.dart';
 import '../providers/open_drafts_provider.dart';
 import '../providers/start_page_provider.dart';
+import '../widgets/tab_selectable.dart' show tabSelectablePageChanged;
 
 class MainShell extends ConsumerStatefulWidget {
   final int initialIndex;
@@ -43,6 +44,7 @@ class MainShell extends ConsumerStatefulWidget {
 class _MainShellState extends ConsumerState<MainShell>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   int _index = 0;
+  int? _shownIndex; // the page last built, to spot a switch
 
   /// The user's chosen start page (Settings → Start page): where the app
   /// opens, and where back/Esc returns to. Billing (0) unless set.
@@ -680,6 +682,11 @@ class _MainShellState extends ConsumerState<MainShell>
         // rebuilding the list outside build().
         _navItems = items;
         final safeIndex = _index.clamp(0, items.length - 1);
+        // A page switch: its first card takes keyboard focus (Windows).
+        if (safeIndex != _shownIndex) {
+          _shownIndex = safeIndex;
+          tabSelectablePageChanged.value++;
+        }
         // Coming back from a page pushed over the shell (which has no bottom
         // bar) also brings the bar back, however it was left on the way in.
         // isCurrentOf rebuilds the shell when that page pops — at the START of

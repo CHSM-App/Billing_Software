@@ -3668,6 +3668,12 @@ abstract class AppLocalizations {
   /// **'Qty'**
   String get billingColQty;
 
+  /// No description provided for @billingQuickAddHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search item to add'**
+  String get billingQuickAddHint;
+
   /// No description provided for @billingCategoryOther.
   ///
   /// In en, this message translates to:

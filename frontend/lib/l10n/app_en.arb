@@ -665,6 +665,7 @@
   "billingColItem": "Item",
   "billingColPrice": "Price",
   "billingColQty": "Qty",
+  "billingQuickAddHint": "Search item to add",
   "billingCategoryOther": "Other",
   "billingStockExceeded": "Only {stock} {name} in stock",
   "@billingStockExceeded": { "placeholders": { "stock": { "type": "String" }, "name": { "type": "String" } } },

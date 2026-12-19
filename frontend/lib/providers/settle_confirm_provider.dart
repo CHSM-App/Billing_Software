@@ -28,9 +28,9 @@ final settleConfirmProvider = StateNotifierProvider<PrefFlagNotifier, bool>(
     (ref) => PrefFlagNotifier('confirm_settle'));
 
 /// Whether billing shows the whole-bill discount (% / ₹). Per-item discounts
-/// are unaffected.
+/// are unaffected. Off by default — the quick-add search takes its place.
 final billDiscountProvider = StateNotifierProvider<PrefFlagNotifier, bool>(
-    (ref) => PrefFlagNotifier('bill_discount'));
+    (ref) => PrefFlagNotifier('bill_discount', false));
 
 /// Whether billing rows show each item's photo (the one set in Menu Photos).
 /// Off by default — photos cost data and screen width.

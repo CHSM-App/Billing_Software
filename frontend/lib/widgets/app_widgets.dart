@@ -457,6 +457,7 @@ class AppTextField extends StatelessWidget {
   /// rather than by a [Form] — [validator] only runs inside one, so a field
   /// that lives outside a Form has no other way to show a problem.
   final String? errorText;
+  final ValueChanged<String>? onSubmitted;
 
   const AppTextField({
     super.key,
@@ -474,6 +475,7 @@ class AppTextField extends StatelessWidget {
     this.capitalizeWords = false,
     this.inputFormatters,
     this.errorText,
+    this.onSubmitted,
   });
 
   @override
@@ -500,6 +502,7 @@ class AppTextField extends StatelessWidget {
         if (capitalizeWords) const CapitalizeWordsFormatter(),
         ...?inputFormatters,
       ],
+      onFieldSubmitted: onSubmitted,
     );
   }
 }

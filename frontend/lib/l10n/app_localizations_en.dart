@@ -2009,6 +2009,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get billingColQty => 'Qty';
 
   @override
+  String get billingQuickAddHint => 'Search item to add';
+
+  @override
   String get billingCategoryOther => 'Other';
 
   @override

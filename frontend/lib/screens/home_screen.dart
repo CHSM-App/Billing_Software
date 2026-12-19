@@ -167,6 +167,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // The last row always takes whatever the others leave of the payable (see
   // _syncPayRows), so a single row simply IS the total.
   final List<_PayRow> _payRows = [];
+  // Settle was tried with a row's mode unpicked: its field shows the error.
+  bool _payModeMissing = false;
   // Pins the settle confirm box to the action row, so it stays right above
   // the buttons even while the closing keyboard moves the row.
   final _settleRowLink = LayerLink();
@@ -241,6 +243,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   final _searchFocus = FocusNode();
 
   final _searchController = TextEditingController();
+
+  // Cart-footer quick add: type, Enter (or Tab → qty → Enter) bills the first
+  // match with the qty box's quantity.
+  final _quickCtrl = TextEditingController();
+  final _quickFocus = FocusNode();
+  final _quickQtyCtrl = TextEditingController(text: '1');
+  final _quickQtyFocus = FocusNode();
+  // With "Ask price when adding" on: a pick fills and focuses this box, and
+  // Enter in it bills [_quickPicked] at that price.
+  final _quickPriceCtrl = TextEditingController();
+  final _quickPriceFocus = FocusNode();
+  (Item, ItemVariant?)? _quickPicked;
+  final _quickLink = LayerLink();
+  final _quickPortal = OverlayPortalController();
 
   /// Wide-layout order panel scroll, and whether it is already at the bottom —
   /// drives the "scroll down" button, which hides once there.
@@ -349,6 +365,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
     _searchAnim = CurvedAnimation(parent: _searchAnimCtrl, curve: Curves.easeInOut);
     _searchController.addListener(() => setState(() {}));
+    _quickCtrl.addListener(() {
+      // Typing a new search drops the picked item.
+      final picked = _quickPicked;
+      if (picked != null && _quickCtrl.text != _quickLabel(picked)) {
+        _quickPicked = null;
+        _quickPriceCtrl.clear();
+      }
+      _quickCtrl.text.trim().isEmpty ? _quickPortal.hide() : _quickPortal.show();
+    });
+    // Select the qty / price on focus so typing replaces it.
+    for (final (f, c) in [
+      (_quickQtyFocus, _quickQtyCtrl),
+      (_quickPriceFocus, _quickPriceCtrl),
+    ]) {
+      f.addListener(() {
+        if (f.hasFocus) {
+          c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length);
+        }
+      });
+    }
     _itemsScrollCtrl.addListener(_syncActiveCategoryToScroll);
     _discountPctController.addListener(_onDiscountPctChanged);
     _discountAmtController.addListener(_onDiscountAmtChanged);
@@ -441,6 +477,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _header.dispose();
     _searchFocus.dispose();
     _searchController.dispose();
+    _quickCtrl.dispose();
+    _quickFocus.dispose();
+    _quickQtyCtrl.dispose();
+    _quickQtyFocus.dispose();
+    _quickPriceCtrl.dispose();
+    _quickPriceFocus.dispose();
     _cartScrollCtrl.dispose();
     _cartAtBottom.dispose();
     _cartWidth.dispose();
@@ -1154,6 +1196,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   void _setPayMode(_PayRow row, String mode) {
     row.mode = mode;
+    if (_payRows.every((r) => r.mode.isNotEmpty)) _payModeMissing = false;
     // Leaving credit clears any pending "name/phone required" message; the
     // fields are only mandatory while some part is on credit.
     if (!_hasCreditPart && _creditError != null) {
@@ -1170,6 +1213,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       ..clear()
       ..add(_newPayRow(_payModes.contains(mode) ? mode : ''));
     _payRowsBase = null;
+    _payModeMissing = false;
     _onlinePaid = 0;
     _onlinePaidRef = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1244,7 +1288,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   /// then a credit part needs its customer.
   bool _validatePayment() {
     if (_payRows.any((r) => r.mode.isEmpty)) {
-      _showSnack(context.l10n.billingSelectPaymentMode, isError: true);
+      // Shown on the mode field itself: a snackbar sits on the screen's
+      // Scaffold, hidden under the phone's cart sheet.
+      _payModeMissing = true;
+      _onPayRowsChanged();
       return false;
     }
     for (final line in _prevDueLines) {
@@ -1419,6 +1466,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               decoration: InputDecoration(
                 labelText: i == 0 ? l10n.billingPaymentMode : null,
                 isDense: true,
+                errorText: _payModeMissing && row.mode.isEmpty
+                    ? l10n.billingSelectPaymentMode
+                    : null,
               ),
               items: [
                 // Blank: back to "not chosen" — settling then asks for one.
@@ -1853,6 +1903,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _addItemAsking(item, variant);
   }
 
+  /// The price an ask-price box starts at: the line's own if it is already on
+  /// the bill, else the price list's, else the catalog's.
+  double _askedStartPrice(Item item, ItemVariant? variant) {
+    final key = CartNotifier.keyFor(item.id, variant?.id);
+    final line = ref.read(cartProvider).where((e) => e.key == key).firstOrNull;
+    return line?.effectivePrice ??
+        ref.read(selectedPriceListProvider)?.priceFor(item, variant) ??
+        variant?.price ??
+        item.price ??
+        0;
+  }
+
   /// Add one unit — or, with Billing Setup's "Ask price when adding an item"
   /// on (hotels whose rates change per order), ask price + qty first. An item
   /// already on the bill opens with its current price and qty, and the box
@@ -1866,10 +1928,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return;
     }
     final line = ref.read(cartProvider).where((e) => e.key == key).firstOrNull;
-    final listPrice =
-        ref.read(selectedPriceListProvider)?.priceFor(item, variant);
-    final price = line?.effectivePrice ??
-        listPrice ?? variant?.price ?? item.price ?? 0;
+    final price = _askedStartPrice(item, variant);
     final canEdit = ref.read(canEditPricesProvider);
     final priceCtrl = TextEditingController(text: _trimQty(price));
     final qtyCtrl = TextEditingController(text: _trimQty(line?.quantity ?? 1));
@@ -4502,6 +4561,245 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _addScannedItem(hit.item, hit.variant);
   }
 
+  /// Quick-add matches: same rule as [_filteredItems], one row per size so a
+  /// sized item never needs the size picker.
+  List<(Item, ItemVariant?)> _quickMatches() {
+    final q = _quickCtrl.text.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final out = <(Item, ItemVariant?)>[];
+    for (final item in ref.read(itemsProvider).valueOrNull ?? const <Item>[]) {
+      if (!item.isActive) continue;
+      if (!(item.name.toLowerCase().contains(q) ||
+          (item.category?.toLowerCase().contains(q) ?? false) ||
+          (item.itemNo?.toLowerCase().contains(q) ?? false))) {
+        continue;
+      }
+      if (item.hasVariants) {
+        out.addAll(item.variants.map((v) => (item, v)));
+      } else {
+        out.add((item, null));
+      }
+      if (out.length >= 8) break;
+    }
+    return out.take(8).toList();
+  }
+
+  /// Enter in the quick-add search or its qty box: a barcode bills that item,
+  /// otherwise the first (auto-selected) match.
+  void _quickSubmit() {
+    final hit = matchBarcode(
+        ref.read(itemsProvider).valueOrNull ?? const [], _quickCtrl.text.trim());
+    if (hit != null && (hit.variant != null || !hit.item.hasVariants)) {
+      _quickAdd(hit.item, hit.variant);
+      return;
+    }
+    final m = _quickMatches();
+    if (m.isEmpty) {
+      _quickFocus.requestFocus();
+      return;
+    }
+    _quickAdd(m.first.$1, m.first.$2);
+  }
+
+  /// "Ask price when adding" is on and this user may set prices: quick add
+  /// shows a price box beside the qty.
+  bool get _quickAsksPrice =>
+      ref.read(billSettingsProvider).valueOrNull?.askPriceOnAdd == true &&
+      ref.read(canEditPricesProvider);
+
+  static String _quickLabel((Item, ItemVariant?) p) =>
+      p.$2 == null ? p.$1.name : '${p.$1.name} (${p.$2!.label})';
+
+  /// Add [item] with the qty box's quantity — on top of a line already there.
+  /// With the price box showing, the first pick only fills it and jumps there;
+  /// Enter in it (or the same pick again) adds at that price.
+  void _quickAdd(Item item, ItemVariant? v) {
+    final q = double.tryParse(_quickQtyCtrl.text.trim()) ?? 1;
+    if (q <= 0) return;
+    double? price;
+    if (_quickAsksPrice) {
+      final picked = _quickPicked;
+      if (picked == null || picked.$1.id != item.id || picked.$2?.id != v?.id) {
+        _quickCtrl.text = _quickLabel((item, v));
+        _quickPortal.hide();
+        _quickPicked = (item, v);
+        _quickPriceCtrl.text = _trimQty(_askedStartPrice(item, v));
+        _quickPriceFocus.requestFocus();
+        return;
+      }
+      price = double.tryParse(_quickPriceCtrl.text.trim());
+      if (price == null || price < 0) {
+        _quickPriceFocus.requestFocus();
+        return;
+      }
+    }
+    final key = CartNotifier.keyFor(item.id, v?.id);
+    final cart = ref.read(cartProvider.notifier);
+    _cartChange(key, () {
+      final line =
+          ref.read(cartProvider).where((e) => e.key == key).firstOrNull;
+      if (line == null) cart.addItem(item, variant: v);
+      cart.setQty(key, (line?.quantity ?? 0) + q);
+      final e = ref.read(cartProvider).firstWhere((e) => e.key == key);
+      // Unchanged price keeps the line on its price list.
+      if (price != null && (price - e.effectivePrice).abs() >= 0.005) {
+        cart.setLineOverride(key,
+            price: price, pct: e.discountPct, amt: e.discountAmt);
+      }
+    });
+    _quickCtrl.clear(); // also drops the pick and the price
+    _quickQtyCtrl.text = '1';
+    _quickFocus.requestFocus();
+  }
+
+  Widget _quickAddRow(AppLocalizations l10n) {
+    final list = ref.watch(selectedPriceListProvider);
+    ref.watch(billSettingsProvider);
+    ref.watch(canEditPricesProvider);
+    final askPrice = _quickAsksPrice;
+    Widget results(List<(Item, ItemVariant?)> matches) => Container(
+      margin: const EdgeInsets.only(bottom: 4),
+      clipBehavior: Clip.antiAlias,
+      constraints: const BoxConstraints(maxHeight: 240),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.small),
+        border: Border.all(color: AppColors.border),
+        boxShadow: AppShadow.small,
+      ),
+      child: ListView.separated(
+        shrinkWrap: true,
+        // Opens upward, so the first match (what Enter adds) sits next to
+        // the search box.
+        reverse: true,
+        padding: EdgeInsets.zero,
+        itemCount: matches.length,
+        separatorBuilder: (_, __) =>
+            const Divider(height: 1, color: AppColors.border),
+        itemBuilder: (_, i) {
+          final (item, v) = matches[i];
+          final price = list?.priceFor(item, v) ?? v?.price ?? item.price ?? 0;
+          return Material(
+            // The first match is what Enter adds — show it selected.
+            color: i == 0 ? AppColors.primaryLight : AppColors.surface,
+            child: InkWell(
+              // onTapDown, not onTap: the field losing focus would otherwise
+              // rebuild the list before the tap completed.
+              onTapDown: (_) => _quickAdd(item, v),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(
+                        v == null ? item.name : '${item.name} (${v.label})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary)),
+                  ),
+                  Text('₹${price.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.textSecondary)),
+                ]),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    final fields = Row(children: [
+      Expanded(
+        child: AppTextField(
+          label: l10n.billingQuickAddHint,
+          controller: _quickCtrl,
+          focusNode: _quickFocus,
+          onSubmitted: (_) => _quickSubmit(),
+          prefixIcon: const Icon(Icons.search,
+              size: 16, color: AppColors.textSecondary),
+        ),
+      ),
+      const SizedBox(width: AppSpacing.space8),
+      SizedBox(
+        width: 80,
+        child: AppTextField(
+          label: l10n.billingColQty,
+          controller: _quickQtyCtrl,
+          focusNode: _quickQtyFocus,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onSubmitted: (_) => _quickSubmit(),
+        ),
+      ),
+      if (askPrice) ...[
+        const SizedBox(width: AppSpacing.space8),
+        SizedBox(
+          width: 100,
+          child: AppTextField(
+            label: l10n.billingColPrice,
+            controller: _quickPriceCtrl,
+            focusNode: _quickPriceFocus,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onSubmitted: (_) {
+              final picked = _quickPicked;
+              picked == null
+                  ? _quickSubmit()
+                  : _quickAdd(picked.$1, picked.$2);
+            },
+          ),
+        ),
+      ],
+    ]);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.space16, AppSpacing.space12, AppSpacing.space16, 0),
+      child: LayoutBuilder(
+        builder: (context, box) => TapRegion(
+          // The fields and the floating list are one region: a tap anywhere
+          // else closes the list.
+          groupId: _quickLink,
+          onTapOutside: (_) => _quickPortal.hide(),
+          child: CompositedTransformTarget(
+            link: _quickLink,
+            // Floats ABOVE the fields, over the order lines. The bar sits in
+            // the footer at the screen's bottom, so below it the list was
+            // squeezed off-screen on Windows and under the keyboard on phones.
+            child: OverlayPortal(
+              controller: _quickPortal,
+              // Only the list rebuilds per keystroke — a setState on this
+              // whole screen each key made typing lag on phones.
+              overlayChildBuilder: (_) => ValueListenableBuilder(
+                valueListenable: _quickCtrl,
+                builder: (_, __, ___) {
+                  final matches = _quickMatches();
+                  return matches.isEmpty
+                  ? const SizedBox.shrink()
+                  : Positioned(
+                      left: 0,
+                      top: 0,
+                      child: CompositedTransformFollower(
+                        link: _quickLink,
+                        showWhenUnlinked: false,
+                        targetAnchor: Alignment.topLeft,
+                        followerAnchor: Alignment.bottomLeft,
+                        child: TapRegion(
+                          groupId: _quickLink,
+                          child: SizedBox(
+                              width: box.maxWidth, child: results(matches)),
+                        ),
+                      ),
+                    );
+                },
+              ),
+              child: fields,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Windows: the item search, always open beside the business name, as a
   /// capsule. Other platforms slide it open from the search icon instead.
   Widget _capsuleSearch(AppLocalizations l10n) {
@@ -5613,6 +5911,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   ),
                 ),
               ),
+
+            // Quick add — search + qty, where the (now off-by-default)
+            // discount used to sit; the discount follows below when on.
+            _quickAddRow(l10n),
 
             // Discount row — also cashier/owner only; servers don't apply
             // discounts when building an order, and the owner can lock staff

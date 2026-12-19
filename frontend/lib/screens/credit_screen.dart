@@ -5,6 +5,7 @@ import '../models/models.dart';
 import '../providers/credit_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/tab_selectable.dart';
 import '../widgets/shell_app_bar.dart';
 import '../widgets/skeletons.dart';
 import 'credit_customer_bills_screen.dart';
@@ -92,9 +93,12 @@ class CreditScreen extends ConsumerWidget {
             itemCount: customers.length,
             separatorBuilder: (_, __) =>
                 const SizedBox(height: AppSpacing.space8),
-            itemBuilder: (context, i) => _CustomerCard(
-              customer: customers[i],
-              onTap: () => _openCustomer(context, customers[i]),
+            itemBuilder: (context, i) => TabSelectable(
+              onSelect: () => _openCustomer(context, customers[i]),
+              child: _CustomerCard(
+                customer: customers[i],
+                onTap: () => _openCustomer(context, customers[i]),
+              ),
             ),
           ),
         );

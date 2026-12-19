@@ -12,6 +12,7 @@ import '../services/receipt_output.dart';
 import '../storage.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/tab_selectable.dart';
 import '../widgets/skeletons.dart';
 import 'home_screen.dart';
 
@@ -189,12 +190,15 @@ class _QuotationsScreenState extends ConsumerState<QuotationsScreen> {
                       itemCount: shown.length,
                       separatorBuilder: (_, __) =>
                           const SizedBox(height: AppSpacing.space12),
-                      itemBuilder: (_, i) => _QuotationCard(
-                        quotation: shown[i],
-                        onOpen: () => _open(shown[i]),
-                        onPrint: () => _print(shown[i]),
-                        onShare: () => _share(shown[i]),
-                        onDelete: () => _delete(shown[i]),
+                      itemBuilder: (_, i) => TabSelectable(
+                        onSelect: () => _open(shown[i]),
+                        child: _QuotationCard(
+                          quotation: shown[i],
+                          onOpen: () => _open(shown[i]),
+                          onPrint: () => _print(shown[i]),
+                          onShare: () => _share(shown[i]),
+                          onDelete: () => _delete(shown[i]),
+                        ),
                       ),
                     ),
             );

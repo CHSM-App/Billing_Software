@@ -12,13 +12,6 @@ export 'printer_service_web.dart'
 
 enum ConnectionType { ble, usb, classicBt, network }
 
-enum IosPrintMethod {
-  a('A'), b('B'), c('C'), d('D'), e('E');
-
-  const IosPrintMethod(this.label);
-  final String label;
-}
-
 class Printer {
   final String? name;
   final String? address;
@@ -201,16 +194,6 @@ class PrinterService {
     required int chunkSize,
     required int delayMs,
   }) async {
-    throw PrinterException('Printing is not supported in the browser.');
-  }
-
-  Future<List<int>> buildBenchPayload(
-      {required bool raster, int paperDots = 576, Object? encoding, bool textItems = false, int stripFeed = 24, Object? logo}) async {
-    throw PrinterException('Printing is not supported in the browser.');
-  }
-
-  Future<String> iosBenchPrint(IosPrintMethod method, List<int> bytes,
-      {int burst = 16, int delayMs = 6}) async {
     throw PrinterException('Printing is not supported in the browser.');
   }
 

@@ -665,6 +665,7 @@
   "billingColItem": "वस्तू",
   "billingColPrice": "किंमत",
   "billingColQty": "संख्या",
+  "billingQuickAddHint": "जोडण्यासाठी वस्तू शोधा",
   "billingCategoryOther": "इतर",
   "billingStockExceeded": "{name} फक्त {stock} शिल्लक आहे",
   "@billingStockExceeded": { "placeholders": { "stock": { "type": "String" }, "name": { "type": "String" } } },

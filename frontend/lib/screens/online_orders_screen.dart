@@ -10,6 +10,7 @@ import '../providers.dart';
 import '../providers/open_drafts_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/tab_selectable.dart';
 import '../widgets/shell_app_bar.dart';
 import 'home_screen.dart';
 
@@ -310,8 +311,13 @@ class _OnlineOrderCardState extends ConsumerState<_OnlineOrderCard> {
     final l10n = context.l10n;
     final o = widget.order;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: AppSpacing.space8),
+    // Windows: Tab between orders, Enter opens an accepted one's bill. A
+    // pending one keeps its Accept/Reject buttons in the Tab order instead.
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.space8),
+      child: TabSelectable(
+      onSelect: o.canBill ? _openBill : null,
+      child: Container(
       padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.space12, vertical: AppSpacing.space12),
       decoration: BoxDecoration(
@@ -456,6 +462,8 @@ class _OnlineOrderCardState extends ConsumerState<_OnlineOrderCard> {
             _iconLine(Icons.block, o.rejectReason!, color: AppColors.error),
         ],
       ),
+    ),
+    ),
     );
   }
 

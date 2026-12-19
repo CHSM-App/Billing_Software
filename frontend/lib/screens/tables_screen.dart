@@ -11,6 +11,7 @@ import '../providers.dart';
 import '../providers/open_drafts_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/tab_selectable.dart';
 import '../widgets/bottom_nav_bar.dart';
 import '../widgets/shell_app_bar.dart';
 import '../widgets/skeletons.dart';
@@ -531,7 +532,10 @@ class _TablesScreenState extends ConsumerState<TablesScreen>
         return Positioned(
           left: offset.dx,
           top: offset.dy,
-          child: GestureDetector(
+          // Windows: Tab between tables, Enter selects one.
+          child: TabSelectable(
+            onSelect: () => _onTableTap(table),
+            child: GestureDetector(
             onTap: () => _onTableTap(table),
             onLongPress:
                 userRole == 'owner' ? () => _showTableOptions(table) : null,
@@ -567,6 +571,7 @@ class _TablesScreenState extends ConsumerState<TablesScreen>
                 : null,
             child: _TableWidget(
                 table: table, color: color, served: served[table.id]),
+          ),
           ),
         );
       }).toList(),

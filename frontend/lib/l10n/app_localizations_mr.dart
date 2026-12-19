@@ -2003,6 +2003,9 @@ class AppLocalizationsMr extends AppLocalizations {
   String get billingColQty => 'संख्या';
 
   @override
+  String get billingQuickAddHint => 'जोडण्यासाठी वस्तू शोधा';
+
+  @override
   String get billingCategoryOther => 'इतर';
 
   @override
