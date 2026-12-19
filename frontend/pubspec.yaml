@@ -1,7 +1,7 @@
 name: Vittam
 description: "Billing app for small Indian businesses."
 publish_to: 'none'
-version: 1.1.21+45
+version: 1.1.22+46
 
   
 environment:
