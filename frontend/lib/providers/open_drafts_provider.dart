@@ -119,7 +119,8 @@ class OpenDraftsNotifier extends AsyncNotifier<List<Bill>> {
     return Bill(
       id: localId,
       businessId: row['business_id'] as String,
-      billNumber: 'LOCAL',
+      // Not a bill yet: the server numbers it when it is settled.
+      billNumber: 'DRAFT-$localId',
       tableId: row['table_id'] as String?,
       customerName: row['customer_name'] as String?,
       customerPhone: row['customer_phone'] as String?,

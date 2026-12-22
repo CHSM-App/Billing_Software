@@ -37,7 +37,8 @@ const { broadcast } = require('../realtime');
 const { sendOtp, verifyOtp, normalisePhone } = require('../whatsapp');
 const { cleanLines, priceLines } = require('../menuPricing');
 const { upsertCustomer } = require('../customers');
-const { nextBillNumber } = require('../billNumber');
+const { draftBillNumber, nextOrderNo } = require('../billNumber');
+const { issueKot } = require('../kots');
 const { publicTokenSecret } = require('../auth');
 const { sendTableOrderNotification, sendKitchenNotification } = require('../fcm');
 const { otpSendLimiter, otpPhoneDailyLimiter, otpVerifyLimiter, publicPageLimiter: orderLimiter } = require('../middleware/rateLimiter');
@@ -122,7 +123,7 @@ async function findOpenDraft(request, businessId, tableId) {
     .input('business_id', sql.UniqueIdentifier, businessId)
     .input('table_id', sql.UniqueIdentifier, tableId)
     .query(`
-      SELECT TOP 1 id, bill_number, customer_phone, printed_at
+      SELECT TOP 1 id, bill_number, order_no, customer_phone, printed_at
       FROM bills
       WHERE business_id = @business_id AND table_id = @table_id AND status = 'draft'
       ORDER BY created_at DESC
@@ -294,7 +295,7 @@ router.get('/:qrToken/current', orderLimiter, async (req, res) => {
     }));
     const total = items.reduce((s, i) => s + i.line_total, 0);
 
-    return res.json({ verified: true, bill_number: draft.bill_number, items, total });
+    return res.json({ verified: true, bill_number: draft.bill_number, order_no: draft.order_no, items, total });
   } catch (err) {
     logger.error({ err }, 'Get current order error');
     return res.status(500).json({ error: 'Failed to load your order' });
@@ -442,23 +443,25 @@ router.post('/:qrToken', orderLimiter, async (req, res) => {
       }
       const ownerId = ownerRes.recordset[0].id;
 
-      // Bill number: INV-#### using the same scheme as the POS.
-      const billNumber = await nextBillNumber(transaction, table.business_id);
+      // A draft: its real number is drawn when it is settled.
+      const billNumber = draftBillNumber();
+      const orderNo = await nextOrderNo(transaction, table.business_id);
 
       const createRes = await transaction.request()
         .input('business_id', sql.UniqueIdentifier, table.business_id)
         .input('bill_number', sql.NVarChar(50), billNumber)
+        .input('order_no', sql.Int, orderNo)
         .input('table_id', sql.UniqueIdentifier, table.table_id)
         .input('customer_name', sql.NVarChar(200), name || null)
         .input('customer_phone', sql.NVarChar(20), payload.phone)
         .input('created_by', sql.UniqueIdentifier, ownerId)
         .input('receipt_token', sql.NVarChar(16), generateReceiptToken())
         .query(`
-          INSERT INTO bills (business_id, bill_number, table_id, customer_name, customer_phone,
+          INSERT INTO bills (business_id, bill_number, order_no, table_id, customer_name, customer_phone,
                              subtotal, tax_amount, total, payment_mode, status, created_by_user_id,
                              receipt_token)
-          OUTPUT INSERTED.id, INSERTED.bill_number
-          VALUES (@business_id, @bill_number, @table_id, @customer_name, @customer_phone,
+          OUTPUT INSERTED.id, INSERTED.bill_number, INSERTED.order_no
+          VALUES (@business_id, @bill_number, @order_no, @table_id, @customer_name, @customer_phone,
                   0, 0, 0, 'cash', 'draft', @created_by, @receipt_token)
         `);
       draft = createRes.recordset[0];
@@ -516,7 +519,12 @@ router.post('/:qrToken', orderLimiter, async (req, res) => {
         WHERE b.id = @bill_id
       `);
 
+    // The diner's dishes go straight to the kitchen — there is no Hold step
+    // on a QR order. Additions only: a diner never takes back what staff sent.
+    const kots = await issueKot(transaction, table.business_id, draft.id, { addOnly: true });
+
     await transaction.commit();
+    if (kots.length) broadcast(table.business_id, { type: 'kot' });
 
     // Not awaited, never throws — see customers.js.
     upsertCustomer(table.business_id, payload.phone, name);
@@ -548,7 +556,7 @@ router.post('/:qrToken', orderLimiter, async (req, res) => {
       tableLabel,
     }).catch((e) => logger.error({ err: e }, 'kitchen notification failed'));
 
-    return res.status(201).json({ success: true, bill_number: draft.bill_number });
+    return res.status(201).json({ success: true, bill_number: draft.bill_number, order_no: draft.order_no });
   } catch (err) {
     try { await transaction.rollback(); } catch (_) {}
     if (err && err.httpStatus) {

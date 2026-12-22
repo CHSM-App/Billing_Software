@@ -26,9 +26,21 @@ Map<String, dynamic> _order({
 String _text(List<ReceiptRow> rows) =>
     rows.expand((r) => r.cells).map((c) => c.text).join('\n');
 
-/// The rows that carry a dish (two columns: quantity + name).
-List<ReceiptRow> _dishRows(List<ReceiptRow> rows) =>
-    rows.where((r) => !r.isRule && !r.isCenter && r.cells.length == 2).toList();
+/// The rows of the Item | Qty table that carry a dish — not its header or a
+/// diner's name. cells.first = name, cells.last = count.
+List<ReceiptRow> _dishRows(List<ReceiptRow> rows) => rows
+    .where((r) =>
+        r.verticalRules &&
+        r.cells.length == 2 &&
+        r.cells.last.text.isNotEmpty &&
+        r.cells.first.text != 'Item')
+    .toList();
+
+/// The order details: the full-width "Label: value" lines above the table.
+String _details(List<ReceiptRow> rows) => rows
+    .where((r) => !r.isRule && !r.isCenter && r.cells.length == 1)
+    .map((r) => r.cells.single.text)
+    .join('\n');
 
 void main() {
   group('KitchenTicket', () {
@@ -44,11 +56,18 @@ void main() {
       }
     });
 
-    test('quantity leads each dish in its own right-aligned column', () {
-      final dishes = _dishRows(KitchenTicket.build(_order()));
-      expect(dishes.first.cells.first.text, '2 x');
-      expect(dishes.first.cells.first.align, TextAlign.right);
-      expect(dishes.first.cells.last.text, 'Cream of Mushroom Soup');
+    test('only the dishes are a ruled table: Item | Qty', () {
+      final rows = KitchenTicket.build(
+          {..._order(), 'kot_no': 41, 'order_no': 12, 'sent_by': 'Ramesh'});
+      final header = rows.firstWhere(
+          (r) => r.verticalRules && r.cells.first.text == 'Item');
+      expect(header.cells.last.text, 'Qty');
+      // Everything ruled is the item table: header + the two dishes.
+      expect(rows.where((r) => r.verticalRules).length, 3);
+      final dishes = _dishRows(rows);
+      expect(dishes.first.cells.first.text, 'Cream of Mushroom Soup');
+      expect(dishes.first.cells.last.text, '2');
+      expect(dishes.first.cells.last.align, TextAlign.center);
     });
 
     test('the destination is the largest thing on the slip', () {
@@ -62,12 +81,101 @@ void main() {
     });
 
     test('dishes are set larger than the administrative lines', () {
-      final rows = KitchenTicket.build(_order());
+      final rows = KitchenTicket.build(
+          {..._order(), 'order_type': 'dine_in', 'sent_by': 'Ramesh'});
       final dish = _dishRows(rows).first;
-      final billNo =
-          rows.firstWhere((r) => r.cells.any((c) => c.text == 'INV-0026'));
-      expect(dish.size, greaterThan(billNo.size));
+      final who =
+          rows.firstWhere((r) => r.cells.any((c) => c.text.contains('Ramesh')));
+      expect(dish.size, greaterThan(who.size));
       expect(dish.bold, isTrue);
+    });
+
+    test('the kind is a black banner on top: NEW ORDER / + ADD-ON / CANCEL', () {
+      for (final (kind, label) in [
+        ('new', 'NEW ORDER'),
+        ('addon', '+ ADD-ON'),
+        ('cancel', 'CANCEL'),
+      ]) {
+        final first = KitchenTicket.build({..._order(), 'kind': kind}).first;
+        expect(first.inverted, isTrue, reason: kind);
+        expect(first.cells.single.text, label);
+      }
+    });
+
+    test('an add-on names its round and marks every dish +', () {
+      final rows = KitchenTicket.build(
+          {..._order(), 'kot_no': 42, 'kind': 'addon', 'round': 2});
+      expect(rows.first.cells.single.text, '+ ADD-ON  (ROUND 2)');
+      expect(_dishRows(rows).map((r) => r.cells.last.text), ['+2', '+4']);
+    });
+
+    test('which order: "Label: value" lines, like a bill', () {
+      final d = _details(KitchenTicket.build(
+          {..._order(), 'kot_no': 41, 'kind': 'new', 'order_no': 12}));
+      expect(d, contains('KOT No: 41'));
+      expect(d, contains('Order: 12'));
+    });
+
+    test('an add-on or cancel names the slip it follows; a new one does not', () {
+      final o = {..._order(), 'prev_kot_no': 41};
+      expect(_details(KitchenTicket.build({...o, 'kind': 'addon'})),
+          contains('Earlier KOT: 41'));
+      expect(_details(KitchenTicket.build({...o, 'kind': 'new'})),
+          isNot(contains('Earlier')));
+    });
+
+    test('a new order counts its plates under the table, like a bill total', () {
+      final total = KitchenTicket.build(_order()).firstWhere(
+          (r) => r.cells.isNotEmpty && r.cells.first.text == 'Total Items:');
+      expect(total.cells.last.text, '6');
+      expect(total.verticalRules, isFalse);
+    });
+
+    test('never prints the bill number — the KOT number replaces it', () {
+      expect(_text(KitchenTicket.build(_order())), isNot(contains('INV-0026')));
+    });
+
+    test('says what kind of order and who sent it', () {
+      final d = _details(KitchenTicket.build(
+          {..._order(), 'order_type': 'dine_in', 'sent_by': 'Ramesh'}));
+      expect(d, contains('Type: Dine-in'));
+      expect(d, contains('By: Ramesh'));
+      // No staff name on a dine-in order: the diner ordered from the QR.
+      expect(_details(KitchenTicket.build({..._order(), 'order_type': 'dine_in'})),
+          contains('By: QR order'));
+    });
+
+    test('a cancel slip: banner, minus counts, the reason, nothing to cook', () {
+      final rows = KitchenTicket.build({
+        ..._order(items: [
+          {'item_name': 'Sweet Lassi', 'quantity': -1}
+        ]),
+        'kot_no': 43,
+        'kind': 'cancel',
+        'reason': 'Guest cancelled',
+        'notes': 'No onions',
+      });
+      final t = _text(rows);
+      expect(rows.first.cells.single.text, 'CANCEL');
+      expect(_dishRows(rows).single.cells.last.text, '-1');
+      expect(t, contains('Reason: Guest cancelled'));
+      expect(t, contains('DO NOT PREPARE'));
+      expect(t, isNot(contains('No onions')));
+    });
+
+    test('the order note prints on the first slip, not on an add-on', () {
+      final note = {..._order(), 'notes': 'No onions'};
+      expect(_text(KitchenTicket.build({...note, 'kind': 'new'})),
+          contains('No onions'));
+      expect(_text(KitchenTicket.build({...note, 'kind': 'addon'})),
+          isNot(contains('No onions')));
+    });
+
+    test('a slip staff asked for again says REPRINT', () {
+      expect(
+          _text(KitchenTicket.build(
+              {..._order(), 'reprinted_at': '2026-09-08T10:05:00.000Z'})),
+          contains('(REPRINT)'));
     });
 
     test('never prints money', () {
@@ -76,7 +184,8 @@ void main() {
       final t = _text(KitchenTicket.build(_order()));
       expect(t, isNot(contains('₹')));
       expect(t, isNot(contains('Rs')));
-      expect(t, isNot(contains('Total')));
+      expect(t, isNot(contains('Subtotal')));
+      expect(t, isNot(contains('Grand Total')));
     });
 
     test('says where the food goes — table, else customer, else parcel', () {
@@ -91,6 +200,24 @@ void main() {
           contains('PARCEL'));
     });
 
+    test('a held order goes by its Order no., never its DRAFT- placeholder', () {
+      final held = _text(KitchenTicket.build({
+        ..._order(),
+        'bill_number': 'DRAFT-3fa9c01b-2e4d',
+        'order_no': 12,
+      }));
+      expect(_details(KitchenTicket.build({
+        ..._order(),
+        'bill_number': 'DRAFT-3fa9c01b-2e4d',
+        'order_no': 12,
+      })), contains('Order: 12'));
+      expect(held, isNot(contains('DRAFT-')));
+
+      final noOrderNo = _text(KitchenTicket.build(
+          {..._order(), 'bill_number': 'DRAFT-3fa9c01b-2e4d'}));
+      expect(noOrderNo, isNot(contains('DRAFT-')));
+    });
+
     test('a long dish name is passed through whole, for the cell to wrap', () {
       // Nothing may be truncated — a kitchen cannot cook "Paneer Butter Mas…".
       const long = 'Paneer Butter Masala With Extra Gravy';
@@ -98,7 +225,7 @@ void main() {
           KitchenTicket.build(_order(items: [
         {'item_name': long, 'quantity': 1}
       ])));
-      expect(dishes.single.cells.last.text, long);
+      expect(dishes.single.cells.first.text, long);
     });
 
     test('shows quantities as counts, keeping fractions for weighed items', () {
@@ -106,9 +233,12 @@ void main() {
         {'item_name': 'Mutton', 'quantity': 1.5},
         {'item_name': 'Roti', 'quantity': 3.0},
       ])));
-      expect(t, contains('1.5 x'));
-      expect(t, contains('3 x')); // not "3.0 x"
-      expect(t, contains('4.5 item(s)'));
+      final counts = _dishRows(KitchenTicket.build(_order(items: [
+        {'item_name': 'Mutton', 'quantity': 1.5},
+        {'item_name': 'Roti', 'quantity': 3.0},
+      ]))).map((r) => r.cells.last.text);
+      expect(counts, ['1.5', '3']); // not "3.0"
+      expect(t, contains('Mutton'));
     });
 
     test('attributes a self-ordered dish to the diner', () {
@@ -153,7 +283,7 @@ void main() {
 
     test('an order with no or malformed items still prints a usable slip', () {
       expect(_text(KitchenTicket.build(_order(items: []))),
-          allOf(contains('TABLE 5'), contains('0 item(s)')));
+          allOf(contains('NEW ORDER'), contains('TABLE 5')));
       // A missing items key must not throw — a ticket that throws never prints.
       expect(() => KitchenTicket.build({'table_number': '2'}), returnsNormally);
     });

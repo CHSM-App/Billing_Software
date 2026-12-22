@@ -3,6 +3,8 @@ import 'dart:async' show unawaited;
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n_ext.dart';
+import '../services/keep_awake.dart';
+import '../services/kot_printer.dart';
 import '../services/printer_service.dart';
 import '../api.dart' show saveBusinessPrefs;
 import '../storage.dart';
@@ -46,6 +48,7 @@ class KitchenPrintSettingsBody extends StatefulWidget {
 
 class _KitchenPrintSettingsBodyState extends State<KitchenPrintSettingsBody> {
   bool _autoPrint = false;
+  bool _keepAwake = true;
   String _paperSize = PaperSizes.mm80;
   Printer? _kitchenPrinter;
   Printer? _billingPrinter;
@@ -59,13 +62,15 @@ class _KitchenPrintSettingsBodyState extends State<KitchenPrintSettingsBody> {
   }
 
   Future<void> _load() async {
-    final auto = await getKitchenAutoPrint();
+    final auto = await getKotPrinterDevice();
+    final awake = await getKotKeepAwake();
     final size = await getKitchenPaperSize();
     final kitchen = await PrinterService.instance.getKitchenPrinter();
     final billing = await PrinterService.instance.getActivePrinter();
     if (!mounted) return;
     setState(() {
       _autoPrint = auto;
+      _keepAwake = awake;
       _paperSize = size;
       _kitchenPrinter = kitchen;
       _billingPrinter = billing;
@@ -75,14 +80,22 @@ class _KitchenPrintSettingsBodyState extends State<KitchenPrintSettingsBody> {
 
   Future<void> _setAutoPrint(bool on) async {
     setState(() => _autoPrint = on);
-    await saveKitchenAutoPrint(on);
-    unawaited(saveBusinessPrefs({'kitchen_auto_print': on}));
+    // This device only — never shop-wide: one switch synced to every phone
+    // was how waiter phones ended up printing (or failing to print) KOTs.
+    await saveKotPrinterDevice(on);
+    await KotPrinter.instance.refresh();
     // Turning it on with nothing to print to is the one combination that would
     // silently do nothing, so say so at the moment of the decision.
     if (on && _kitchenPrinter == null && _billingPrinter == null) {
       _snack('Auto-print is on, but no printer is connected yet.',
           isError: true);
     }
+  }
+
+  Future<void> _setKeepAwake(bool on) async {
+    setState(() => _keepAwake = on);
+    await saveKotKeepAwake(on);
+    await KotPrinter.instance.refresh();
   }
 
   Future<void> _setPaperSize(String size) async {
@@ -123,7 +136,8 @@ class _KitchenPrintSettingsBodyState extends State<KitchenPrintSettingsBody> {
     try {
       await PrinterService.instance.printKitchenTicket(
         {
-          'bill_number': 'INV-0000',
+          'kind': 'new',
+          'order_type': 'dine_in',
           'table_number': '5',
           'created_at': DateTime.now().toUtc().toIso8601String(),
           'items': [
@@ -144,6 +158,25 @@ class _KitchenPrintSettingsBodyState extends State<KitchenPrintSettingsBody> {
       if (mounted) setState(() => _testing = false);
     }
   }
+
+  Widget _switchRow(String title, String hint, bool value,
+          ValueChanged<bool> onChanged) =>
+      Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title,
+                style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary)),
+            const SizedBox(height: 2),
+            Text(hint,
+                style: const TextStyle(
+                    fontSize: 13, color: AppColors.textSecondary)),
+          ]),
+        ),
+        Switch(value: value, onChanged: onChanged),
+      ]);
 
   void _snack(String msg, {bool isError = false}) {
     if (!mounted) return;
@@ -176,29 +209,21 @@ class _KitchenPrintSettingsBodyState extends State<KitchenPrintSettingsBody> {
           canTestWithout: fallback != null,
         ),
 
+        // Web can't drive a thermal printer and iOS suspends a backgrounded
+        // app, so neither can be the shop's KOT printer (KotPrinter.supported).
+        if (KotPrinter.supported) ...[
         PrinterSectionLabel(l10n.printersAutoPrint),
         PrinterPanel(
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.space16),
             child: Column(children: [
-              Row(children: [
-                Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(l10n.printersAutoPrintTitle,
-                            style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textPrimary)),
-                        const SizedBox(height: 2),
-                        Text(l10n.printersAutoPrintHint,
-                            style: const TextStyle(
-                                fontSize: 13, color: AppColors.textSecondary)),
-                      ]),
-                ),
-                Switch(value: _autoPrint, onChanged: _setAutoPrint),
-              ]),
+              _switchRow(l10n.printersAutoPrintTitle,
+                  l10n.printersAutoPrintHint, _autoPrint, _setAutoPrint),
+              if (_autoPrint && keepAwakeSupported) ...[
+                const SizedBox(height: AppSpacing.space12),
+                _switchRow(l10n.kotKeepAwake, l10n.kotKeepAwakeHint,
+                    _keepAwake, _setKeepAwake),
+              ],
               const SizedBox(height: AppSpacing.space12),
               Container(
                 padding: const EdgeInsets.all(AppSpacing.space12),
@@ -224,6 +249,7 @@ class _KitchenPrintSettingsBodyState extends State<KitchenPrintSettingsBody> {
             ]),
           ),
         ),
+        ],
 
         // Thermal only — a KOT is a slip torn off at the pass, so the A5/A4
         // invoice sizes don't apply.

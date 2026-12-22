@@ -59,6 +59,25 @@ void main() {
     expect(OpenDraftsScreen.tickets(drafts, 'guest mid', false).single.seq, 2);
   });
 
+  // A held order has no bill number yet: it is found by its Order no., and its
+  // DRAFT- placeholder is never something to search for.
+  test('a held order is found by its Order no., not its placeholder', () {
+    final b = _draft('held', DateTime(2026, 10, 14, 10), ['pending']);
+    final held = Bill.fromJson({
+      ...b.toSnapshotJson(),
+      'business_id': 'biz',
+      'bill_number': 'DRAFT-3fa9c01b-2e4d',
+      'order_no': 7,
+      'status': 'draft',
+      'created_by_user_id': 'u',
+      'created_at': b.createdAt.toIso8601String(),
+    });
+    expect(held.orderNo, 7);
+    expect(held.hasBillNumber, isFalse);
+    expect(OpenDraftsScreen.tickets([held], '#7', false), hasLength(1));
+    expect(OpenDraftsScreen.tickets([held], 'draft-3fa9', false), isEmpty);
+  });
+
   // Phone: unfolding one bill folds the one that was open. Wide screens keep
   // every card open side by side, each folding on its own.
   group('unfolding bills', () {

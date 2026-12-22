@@ -89,6 +89,9 @@ beforeEach(() => {
     Promise.resolve({ recordset: mockRequest.recordset, rowsAffected: mockRequest.rowsAffected })
   );
   normalisePhone.mockImplementation((p) => p);
+  // Tests that swap in their own transaction requests would otherwise leak
+  // them into later ones (finalize and mark-printed run in a transaction).
+  mockTransaction.request.mockImplementation(() => ({ ...mockRequest }));
 });
 
 // ------------------------------------------------------------------
@@ -344,6 +347,9 @@ describe('POST /api/bills', () => {
         status: 'draft',
       });
     expect(res.status).toBe(201);
+    // A held bill takes no number from the bill sequence — only an Order no.
+    expect(inputs.bill_number).toMatch(/^DRAFT-/);
+    expect(inputs.order_no).toBe(1);
     expect(inputs.unit_price0).toBeCloseTo(unit, 4);
     expect(inputs.discount_amount0).toBe(disc);
     expect(inputs.line_total0).toBe(lineTotal);
@@ -636,6 +642,12 @@ describe('PUT /api/bills/:id/finalize', () => {
       .put(`/api/bills/${BILL_ID}/finalize`)
       .set(authHeader());
     expect(res.status).toBe(200);
+    // A held bill on its placeholder takes the next bill number here, in the
+    // same transaction as the settle.
+    const settleSql = mockRequest.query.mock.calls[0][0];
+    expect(settleSql).toMatch(/bill_number LIKE 'DRAFT-%'/);
+    expect(settleSql.indexOf('DRAFT-%')).toBeLessThan(settleSql.indexOf("SET status = 'finalized'"));
+    expect(mockTransaction.commit).toHaveBeenCalled();
   });
 
   test('records the caller as the biller (finalized_by_user_id)', async () => {
@@ -794,6 +806,25 @@ describe('DELETE /api/bills/:id', () => {
       .set(authHeader({ role: 'owner' }));
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
+  });
+
+  test('saves the void reason on the bill', async () => {
+    mockRequest.query.mockResolvedValueOnce({
+      recordset: [{ ...sampleBill, status: 'finalized', inventory_enabled: false }],
+      rowsAffected: [1],
+    });
+    const input = jest.fn().mockReturnThis();
+    mockTransaction.request.mockImplementation(() => ({
+      ...mockRequest,
+      input,
+      query: jest.fn()
+        .mockResolvedValueOnce({ recordset: [], rowsAffected: [1] }),
+    }));
+    const res = await request(app)
+      .delete(`/api/bills/${BILL_ID}?reason=${encodeURIComponent(' Duplicate bill ')}`)
+      .set(authHeader({ role: 'owner' }));
+    expect(res.status).toBe(200);
+    expect(input).toHaveBeenCalledWith('void_reason', undefined, 'Duplicate bill');
   });
 });
 
@@ -1005,6 +1036,78 @@ describe('PUT /api/bills/:id/update-items', () => {
     // The draft's 10 go back, the edited 8 come out — net stock 2, not a 409.
     expect(restored).toEqual([10]);
     expect(deducted).toEqual([8]);
+  });
+});
+
+// ------------------------------------------------------------------
+// KOTs — only a held order (send_kot from the Hold button) talks to the
+// kitchen; the settle path re-sends the cart without it.
+// ------------------------------------------------------------------
+describe('update-items → KOT', () => {
+  // `dishes` answers issueKot's comparison query (the only one with OUTER
+  // APPLY); everything else gets a draft bill / the sample item.
+  function mockTx(dishes) {
+    const kotInserts = [];
+    mockTransaction.request.mockImplementation(() => {
+      const inputs = {};
+      const r = {
+        input: jest.fn((name, _t, v) => { inputs[name] = v; return r; }),
+        query: jest.fn((q) => {
+          if (/OUTER APPLY/.test(q)) return Promise.resolve({ recordset: dishes, rowsAffected: [1] });
+          if (/INSERT INTO kots/.test(q)) {
+            kotInserts.push({ ...inputs });
+            return Promise.resolve({ recordset: [{ kot_no: 12 }], rowsAffected: [1] });
+          }
+          if (/FROM bills b/.test(q)) {
+            return Promise.resolve({ recordset: [{ id: BILL_ID, status: 'draft', inventory_enabled: false }], rowsAffected: [1] });
+          }
+          if (/FROM items\b/.test(q)) return Promise.resolve({ recordset: [sampleItem], rowsAffected: [1] });
+          return Promise.resolve({ recordset: [], rowsAffected: [1] });
+        }),
+      };
+      return r;
+    });
+    mockRequest.query
+      .mockResolvedValueOnce({ recordset: [sampleBill], rowsAffected: [1] })
+      .mockResolvedValueOnce({ recordset: [], rowsAffected: [0] });
+    return kotInserts;
+  }
+  const put = (body) => request(app)
+    .put(`/api/bills/${BILL_ID}/update-items`).set(authHeader({ role: 'server' }))
+    .send({ items: [{ item_id: ITEM_ID, quantity: 1 }], ...body });
+  const sent = (cur, sentQty) => [{ bill_status: 'draft', kot_count: 1, item_id: ITEM_ID,
+    variant_id: null, item_name: 'Rice', cur, sent: sentQty }];
+
+  test('settling (no send_kot) never asks the kitchen anything', async () => {
+    const inserts = mockTx(sent(1, 3));
+    const res = await put({});
+    expect(res.status).toBe(200);
+    expect(res.body.kots).toEqual([]);
+    expect(inserts).toEqual([]);
+  });
+
+  test('Hold with more sends an add-on KOT', async () => {
+    const inserts = mockTx(sent(3, 1));
+    const res = await put({ send_kot: true });
+    expect(res.status).toBe(200);
+    expect(res.body.kots).toEqual([expect.objectContaining({ kind: 'addon', kot_no: 12 })]);
+    expect(inserts[0]).toMatchObject({ kind: 'addon', qty0: 2 });
+  });
+
+  // The app asks for a reason first; one missing anyway must not lose the
+  // edit (the order screen has already closed by the time the save lands).
+  test('a cancel with no reason still saves', async () => {
+    const inserts = mockTx(sent(1, 3));
+    const res = await put({ send_kot: true });
+    expect(res.status).toBe(200);
+    expect(inserts[0]).toMatchObject({ kind: 'cancel', reason: 'Not given' });
+  });
+
+  test('…and with a reason it is a cancel KOT', async () => {
+    const inserts = mockTx(sent(1, 3));
+    const res = await put({ send_kot: true, cancel_reason: 'Guest cancelled' });
+    expect(res.status).toBe(200);
+    expect(inserts[0]).toMatchObject({ kind: 'cancel', reason: 'Guest cancelled', qty0: -2 });
   });
 });
 

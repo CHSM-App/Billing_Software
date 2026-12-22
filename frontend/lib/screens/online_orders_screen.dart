@@ -446,7 +446,7 @@ class _OnlineOrderCardState extends ConsumerState<_OnlineOrderCard> {
                 onPressed: _busy ? null : _openBill,
                 icon: const Icon(Icons.point_of_sale_outlined, size: 17),
                 label: Text(
-                  l10n.onlineOrderBillNow(o.billNumber ?? ''),
+                  l10n.onlineOrderBillNow(o.billRef ?? ''),
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                 ),
                 style: FilledButton.styleFrom(
@@ -455,7 +455,8 @@ class _OnlineOrderCardState extends ConsumerState<_OnlineOrderCard> {
                 ),
               ),
             ),
-          ] else if (o.billNumber != null)
+          ] else if (o.billNumber != null && !o.billNumber!.startsWith('DRAFT-'))
+            // (a held order voided unsettled never had a bill number)
             // Already settled (or voided) — nothing to do, just the reference.
             _iconLine(Icons.receipt_long_outlined, o.billNumber!)
           else if (o.rejectReason?.isNotEmpty ?? false)

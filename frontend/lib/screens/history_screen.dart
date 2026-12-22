@@ -447,28 +447,87 @@ class BillDetailDialog extends StatelessWidget {
     required this.onChanged,
   });
 
+  /// Asks why — a preset or a typed reason — and voids. The reason is saved
+  /// on the bill and shown on it here.
   Future<void> _void(BuildContext context) async {
     final l10n = context.l10n;
-    final confirmed = await showDialog<bool>(
+    final presets = [
+      l10n.voidReasonCustomerCancelled,
+      l10n.voidReasonWrongItems,
+      l10n.voidReasonWrongPrice,
+      l10n.voidReasonWrongPayment,
+      l10n.voidReasonDuplicate,
+    ];
+    final typed = TextEditingController();
+    String? picked;
+    final reason = await showDialog<String>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: Text(l10n.historyVoidBill),
-        content: Text(l10n.historyVoidConfirmBody(bill.billNumber)),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(l10n.commonCancel)),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.historyVoid,
-                style: const TextStyle(color: AppColors.error)),
-          ),
-        ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final value = typed.text.trim().isNotEmpty ? typed.text.trim() : picked;
+          return AlertDialog(
+            title: Text(l10n.historyVoidBill),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(l10n.historyVoidConfirmBody(bill.billNumber)),
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final p in presets)
+                      // Colours set here, as on the cancel-KOT dialog: the
+                      // theme's chip label is white in a dialog.
+                      ChoiceChip(
+                        label: Text(p),
+                        selected: picked == p,
+                        onSelected: (_) => setLocal(() {
+                          picked = p;
+                          typed.clear();
+                        }),
+                        showCheckmark: false,
+                        selectedColor: AppColors.primary.withValues(alpha: 0.15),
+                        labelStyle: TextStyle(
+                            color: picked == p
+                                ? AppColors.primary
+                                : AppColors.textSecondary,
+                            fontWeight: picked == p
+                                ? FontWeight.w700
+                                : FontWeight.normal),
+                      ),
+                  ]),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: typed,
+                    maxLength: 200,
+                    decoration:
+                        InputDecoration(hintText: l10n.historyVoidReasonHint),
+                    onChanged: (_) => setLocal(() => picked = null),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(l10n.commonCancel)),
+              TextButton(
+                onPressed: value == null ? null : () => Navigator.pop(ctx, value),
+                child: Text(l10n.historyVoid,
+                    style: TextStyle(
+                        color: value == null
+                            ? AppColors.textSecondary
+                            : AppColors.error)),
+              ),
+            ],
+          );
+        },
       ),
     );
-    if (confirmed != true || !context.mounted) return;
+    typed.dispose();
+    if (reason == null || !context.mounted) return;
     try {
-      await voidBill(bill.id);
+      await voidBill(bill.id, reason: reason);
       if (!context.mounted) return;
       Navigator.pop(context);
       onChanged();
@@ -585,6 +644,14 @@ class BillDetailDialog extends StatelessWidget {
                       .textTheme
                       .bodySmall
                       ?.copyWith(color: AppColors.textSecondary),
+                ),
+              if (bill.status == 'voided' && bill.voidReason != null)
+                Text(
+                  l10n.historyVoidReason(bill.voidReason!),
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: AppColors.error),
                 ),
               if (bill.customerName != null) ...[
                 const SizedBox(height: AppSpacing.space4),

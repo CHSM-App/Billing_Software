@@ -96,8 +96,11 @@
     function renderRunning(d) {
       var el = $('runningBox');
       if (!d || !d.items || d.items.length === 0) { if (el) el.remove(); return; }
-      var html = '<div class="running" id="runningBox"><h3>Your table\'s order — ' +
-        esc(d.bill_number || '') + '</h3>';
+      // A held order has no bill number yet (a DRAFT- placeholder): its Order no.
+      var ref = d.order_no ? 'Order #' + d.order_no
+        : /^DRAFT-/.test(d.bill_number || '') ? '' : (d.bill_number || '');
+      var html = '<div class="running" id="runningBox"><h3>Your table\'s order' +
+        (ref ? ' — ' + esc(ref) : '') + '</h3>';
       d.items.forEach(function (i) {
         html += '<div class="row"><span>' + esc(i.item_name) + ' × ' + i.quantity +
           '<div class="st">' + (i.kitchen_status === 'delivered' ? '🍽️ Served'

@@ -38,7 +38,7 @@ router.get('/orders', requireAuth, async (req, res) => {
     const billsResult = await pool.request()
       .input('business_id', sql.UniqueIdentifier, req.user.business_id)
       .query(`
-        SELECT b.id, b.bill_number, b.table_id, b.customer_name, b.created_at,
+        SELECT b.id, b.bill_number, b.order_no, b.table_id, b.customer_name, b.created_at,
                -- The customer's instruction ("no onions", "extra spicy"). The
                -- kitchen is the one place that has to act on it.
                b.notes,
@@ -170,5 +170,160 @@ router.put('/items/:id', requireAuth, async (req, res) => {
     return res.status(500).json({ error: 'Failed to update order item' });
   }
 });
+
+// ── Kitchen Order Tickets ───────────────────────────────────────────────────
+// Issued by the server (kots.js) whenever a held order changes; printed by the
+// one device set as the KOT printer, which claims each slip first so two
+// printers never both print it.
+
+// A claim not finished in this long is the device having died mid-print; the
+// slip goes back up for grabs.
+const CLAIM_TIMEOUT_SEC = 60;
+
+// What a slip needs, beyond its dishes. order_type: online (store order),
+// dine_in (has a table), else parcel. sent_by: the staff member, or null for a
+// QR diner / online customer.
+const KOT_SELECT = `
+  SELECT k.id, k.bill_id, k.kot_no, k.kind, k.reason, k.created_at,
+         k.claimed_at, k.printed_at, k.failed_at, k.acknowledged_at, k.reprinted_at,
+         b.order_no, b.customer_name, b.notes, b.status AS bill_status,
+         t.table_number, u.name AS sent_by,
+         -- Which round this is for the table (1 = first order, 2 = first
+         -- add-on, …); cancels are not rounds. Backfilled history counts.
+         (SELECT COUNT(*) FROM kots r WHERE r.bill_id = k.bill_id
+            AND r.kind <> 'cancel' AND r.created_at <= k.created_at) AS round,
+         -- The slip before this one, so an add-on can say what it adds to.
+         (SELECT TOP 1 p.kot_no FROM kots p WHERE p.bill_id = k.bill_id
+            AND p.kot_no > 0 AND p.created_at < k.created_at
+          ORDER BY p.created_at DESC) AS prev_kot_no,
+         CASE WHEN EXISTS (SELECT 1 FROM online_orders o WHERE o.bill_id = b.id) THEN 'online'
+              WHEN b.table_id IS NOT NULL THEN 'dine_in'
+              ELSE 'parcel' END AS order_type
+  FROM kots k
+  JOIN bills b ON b.id = k.bill_id
+  LEFT JOIN tables t ON t.id = b.table_id AND t.business_id = b.business_id
+  LEFT JOIN users u ON u.id = k.created_by`;
+
+/** Attach each KOT's dishes, in one query. */
+async function withKotItems(kots) {
+  if (kots.length === 0) return kots;
+  const req = pool.request();
+  const names = kots.map((k, i) => {
+    req.input(`k${i}`, sql.UniqueIdentifier, k.id);
+    return `@k${i}`;
+  });
+  const items = await req.query(`
+    SELECT kot_id, item_name, quantity FROM kot_items
+    WHERE kot_id IN (${names.join(',')})
+    ORDER BY item_name`);
+  const byKot = {};
+  for (const it of items.recordset) {
+    (byKot[String(it.kot_id).toLowerCase()] ||= []).push({
+      item_name: it.item_name,
+      quantity: Number(it.quantity),
+    });
+  }
+  return kots.map((k) => ({ ...k, items: byKot[String(k.id).toLowerCase()] || [] }));
+}
+
+// GET /api/kitchen/kots?status=unprinted   — the KOT printer's queue
+// GET /api/kitchen/kots?bill_id=…          — one order's KOTs (status, reprint)
+// Backfilled rounds (kot_no 0, migration 096) are history, never shown.
+router.get('/kots', requireAuth, async (req, res) => {
+  try {
+    await poolConnect;
+    const request = pool.request()
+      .input('business_id', sql.UniqueIdentifier, req.user.business_id);
+    const where = ['k.business_id = @business_id', 'k.kot_no > 0'];
+    if (req.query.status === 'unprinted') {
+      // ponytail: a slip unprinted for 12h is yesterday's service; printing it
+      // now would only confuse the kitchen. Shop-hours aware cutoff if needed.
+      where.push('k.printed_at IS NULL',
+        'k.created_at >= DATEADD(HOUR, -12, SYSUTCDATETIME())');
+    } else if (req.query.bill_id) {
+      request.input('bill_id', sql.UniqueIdentifier, req.query.bill_id);
+      where.push('k.bill_id = @bill_id');
+    } else {
+      return res.status(400).json({ error: 'status=unprinted or bill_id is required' });
+    }
+    const result = await request.query(
+      `${KOT_SELECT} WHERE ${where.join(' AND ')} ORDER BY k.created_at ASC`);
+    return res.json(await withKotItems(result.recordset));
+  } catch (err) {
+    logger.error({ err }, 'Get KOTs error');
+    return res.status(500).json({ error: 'Failed to fetch KOTs' });
+  }
+});
+
+// POST /api/kitchen/kots/:id/claim  { device_id }
+// 200 = this device prints it; 409 = another device has it, or it is printed.
+router.post('/kots/:id/claim', requireAuth, async (req, res) => {
+  const deviceId = String((req.body && req.body.device_id) || '').slice(0, 64);
+  if (!deviceId) return res.status(400).json({ error: 'device_id is required' });
+  try {
+    await poolConnect;
+    const result = await pool.request()
+      .input('id', sql.UniqueIdentifier, req.params.id)
+      .input('business_id', sql.UniqueIdentifier, req.user.business_id)
+      .input('device', sql.NVarChar(64), deviceId)
+      .input('timeout', sql.Int, CLAIM_TIMEOUT_SEC)
+      .query(`
+        UPDATE kots SET claimed_at = SYSUTCDATETIME(), claimed_by = @device
+        WHERE id = @id AND business_id = @business_id AND printed_at IS NULL
+          AND (claimed_at IS NULL OR claimed_by = @device
+               OR claimed_at < DATEADD(SECOND, -@timeout, SYSUTCDATETIME()))`);
+    if (result.rowsAffected[0] === 0) {
+      return res.status(409).json({ error: 'Already printed or being printed' });
+    }
+    return res.json({ success: true });
+  } catch (err) {
+    logger.error({ err }, 'Claim KOT error');
+    return res.status(500).json({ error: 'Failed to claim KOT' });
+  }
+});
+
+/**
+ * One state change on a KOT, then a 'kot' broadcast so order screens update
+ * their printed / waiting badge. `guard` narrows which rows it may touch.
+ */
+function kotUpdate(route, set, guard = '', withDevice = false) {
+  router.post(`/kots/:id/${route}`, requireAuth, async (req, res) => {
+    try {
+      await poolConnect;
+      const request = pool.request()
+        .input('id', sql.UniqueIdentifier, req.params.id)
+        .input('business_id', sql.UniqueIdentifier, req.user.business_id);
+      if (withDevice) {
+        request.input('device', sql.NVarChar(64),
+          String((req.body && req.body.device_id) || '').slice(0, 64));
+      }
+      const result = await request.query(`
+        UPDATE kots SET ${set}
+        WHERE id = @id AND business_id = @business_id ${guard}`);
+      if (result.rowsAffected[0] === 0) {
+        return res.status(404).json({ error: 'KOT not found' });
+      }
+      broadcast(req.user.business_id, { type: 'kot' });
+      return res.json({ success: true });
+    } catch (err) {
+      logger.error({ err, route }, 'KOT update error');
+      return res.status(500).json({ error: 'Failed to update KOT' });
+    }
+  });
+}
+
+// Printed: only by the device holding the claim, so a late report from a
+// device that lost it cannot mark someone else's slip done.
+kotUpdate('printed', 'printed_at = SYSUTCDATETIME(), failed_at = NULL',
+  'AND claimed_by = @device', true);
+// Failed: let go of the claim so the next attempt (any device) can retry.
+kotUpdate('failed', 'failed_at = SYSUTCDATETIME(), claimed_at = NULL, claimed_by = NULL',
+  'AND claimed_by = @device AND printed_at IS NULL', true);
+// Reprint (any staff): back in the KOT printer's queue.
+kotUpdate('reprint',
+  'printed_at = NULL, claimed_at = NULL, claimed_by = NULL, failed_at = NULL, reprinted_at = SYSUTCDATETIME()');
+// The kitchen has seen a cancellation; the Kitchen screen stops flagging it.
+kotUpdate('ack', 'acknowledged_at = SYSUTCDATETIME()',
+  "AND kind = 'cancel' AND acknowledged_at IS NULL");
 
 module.exports = router;

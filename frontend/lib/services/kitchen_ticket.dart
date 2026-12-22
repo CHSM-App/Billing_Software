@@ -16,48 +16,71 @@ import 'raster_lab.dart';
 /// DESIGN, and why it is not a receipt:
 ///   • No money. A cook prices nothing, and a ticket carrying totals invites
 ///     being handed to a customer as a bill.
-///   • The destination (table) is the largest thing on the slip — that is the
-///     ticket's whole job.
-///   • Quantity in its own narrow right-aligned column so the left edge reads
-///     as a column of counts, the one thing scanned in a hurry.
+///   • The kind (new / add-on / cancel) is a black banner on top, and the
+///     destination (table) is the largest text — the ticket's whole job.
+///   • Laid out like a bill: "Label: value" lines for the order details, one
+///     ruled Item | Qty table for the dishes, a Total Items line under it.
 ///   • Dish names are big and bold; everything administrative is small.
 class KitchenTicket {
   /// Type scale, in the same units as [ReceiptRow.size] (receipts use 24).
   /// A ticket is read at arm's length across a hot pass, so the two things that
   /// matter — where it goes and what to cook — are set well above body size.
   static const double _destinationSize = 40;
+  static const double _bannerSize = 34;
   static const double _dishSize = 30;
   static const double _headerSize = 26;
+  static const double _bodySize = 22;
   static const double _adminSize = 20;
 
-  /// Share of the paper given to the quantity column. Enough for "1.5 x"
-  /// without stealing width from long dish names.
-  static const double _qtyFraction = 0.24;
-
-  /// Renders [order] — one entry from `GET /api/kitchen/orders`.
+  /// Renders [order] — one KOT from `GET /api/kitchen/kots`: its number, kind
+  /// (new / addon / cancel), the order it belongs to, and only the dishes
+  /// this round sent (negative on a cancel).
+  ///
+  /// Layout, top to bottom — what the cook needs first comes first:
+  ///   1. what kind of slip: a solid black banner (NEW ORDER / + ADD-ON /
+  ///      CANCEL), readable from across the pass;
+  ///   2. where it goes: TABLE 5 (or the customer, or PARCEL), the biggest text;
+  ///   3. which order: Label: value lines — KOT No, Order, Time, Type, By;
+  ///   4. an Item | Qty table — a plain count on a new order, "+2" on an
+  ///      add-on, "-1" on a cancel, so every line repeats the slip's kind;
+  ///   5. total items and the note (first slip only) or, on a cancel, the
+  ///      reason and a DO NOT PREPARE bar.
   static List<ReceiptRow> build(
     Map<String, dynamic> order, {
     bool reprint = false,
   }) {
     final rows = <ReceiptRow>[];
     final lines = items(order);
+    final kind = '${order['kind'] ?? ''}';
+    final cancel = kind == 'cancel';
+    final addon = kind == 'addon';
 
     // A QR order is normally one diner ordering several dishes, and repeating
     // their name under every line made the slip mostly name. When the whole
-    // order is theirs, say it once under the destination instead.
+    // order is theirs, say it once in the header instead.
     final diners = lines.map(_diner).toSet();
     final sharedDiner =
         diners.length == 1 && diners.first.isNotEmpty ? diners.first : null;
 
-    rows.add(ReceiptRow.center('*** KITCHEN ***',
-        size: _headerSize, bold: true));
-    if (reprint) {
+    // 1. The kind, as a banner. An add-on names its round, so the cook knows
+    // the table already has food on the go and this is only the extra.
+    final round = _num(order['round']).toInt();
+    rows.add(ReceiptRow.banner(
+      cancel
+          ? 'CANCEL'
+          : addon
+              ? (round > 1 ? '+ ADD-ON  (ROUND $round)' : '+ ADD-ON')
+              : 'NEW ORDER',
+      size: _bannerSize,
+    ));
+    if (reprint || order['reprinted_at'] != null) {
       rows.add(ReceiptRow.center('(REPRINT)', size: _adminSize, bold: true));
     }
 
-    // Where the food goes. A table order says the table; a counter or parcel
-    // order has none, so it falls back to the customer's name and then to a
-    // plain PARCEL — never leaving the cook without a hand-off label.
+    // 2. Where the food goes — the biggest text, where a bill puts the shop's
+    // name. A table order says the table; a counter or parcel order has none,
+    // so it falls back to the customer's name and then to a plain PARCEL —
+    // never leaving the cook without a hand-off label.
     final table = '${order['table_number'] ?? ''}'.trim();
     final customer = '${order['customer_name'] ?? ''}'.trim();
     rows.add(ReceiptRow.center(
@@ -69,68 +92,111 @@ class KitchenTicket {
       size: _destinationSize,
       bold: true,
     ));
+    rows.add(ReceiptRow.rule());
 
-    final billNo = '${order['bill_number'] ?? ''}'.trim();
-    if (billNo.isNotEmpty) {
-      rows.add(ReceiptRow.center(billNo, size: _adminSize));
-    }
+    // 3. Which order — "Label: value" lines down the left, as a bill prints its
+    // Bill#/Date/Cashier. No bill number: the cook never uses it, and a held
+    // order's is only a DRAFT- placeholder. The Order no. is how the counter
+    // calls a parcel; "Earlier KOT" ties an add-on or cancel to the slip
+    // already on the rail.
+    ReceiptRow line(String t) => ReceiptRow.cols(
+        [ReceiptCell(t, widthFraction: 1.0)], size: _bodySize);
+    final type = '${order['order_type'] ?? ''}';
+    final by = '${order['sent_by'] ?? ''}'.trim();
     final placed = _parseTime(order['created_at']);
+    if (order['kot_no'] != null) rows.add(line('KOT No: ${order['kot_no']}'));
+    if (order['order_no'] != null) rows.add(line('Order: ${order['order_no']}'));
     if (placed != null) {
-      rows.add(ReceiptRow.center(
-          DateFormat('dd MMM  hh:mm a').format(placed), size: _adminSize));
+      rows.add(line('Time: ${DateFormat('dd MMM, h:mm a').format(placed)}'));
     }
-
-    if (sharedDiner != null) {
-      rows.add(ReceiptRow.center(sharedDiner, size: _adminSize));
+    final typeLabel = switch (type) {
+      'dine_in' => 'Dine-in',
+      'parcel' => 'Parcel',
+      'online' => 'Online',
+      _ => '',
+    };
+    if (typeLabel.isNotEmpty) rows.add(line('Type: $typeLabel'));
+    // No staff name on a dine-in order = the diner ordered from the QR.
+    if (by.isNotEmpty) {
+      rows.add(line('By: $by'));
+    } else if (type == 'dine_in') {
+      rows.add(line('By: QR order'));
     }
+    if (sharedDiner != null) rows.add(line('Guest: $sharedDiner'));
+    if ((addon || cancel) && order['prev_kot_no'] != null) {
+      rows.add(line('Earlier KOT: ${order['prev_kot_no']}'));
+    }
+    rows.add(ReceiptRow.rule());
 
-    rows.add(ReceiptRow.rule(bold: true));
-
-    // Only when the order is split between diners, and only when it changes:
-    // a run of dishes from the same person needs the name once, not per line.
+    // 4. The dishes — the one ruled table, Item | Qty, headings centred and a
+    // hairline between items, exactly as a bill draws its item table. The
+    // count repeats the slip's kind: plain on a new order, "+2" on an add-on,
+    // "-1" on a cancel.
+    rows.add(ReceiptRow.cols([
+      const ReceiptCell('Item', align: TextAlign.center, widthFraction: 0.8),
+      const ReceiptCell('Qty', align: TextAlign.center, widthFraction: 0.2),
+    ], size: _bodySize, bold: true, verticalRules: true));
+    rows.add(ReceiptRow.rule());
+    // Diner names only when the order is split between diners, and only when
+    // it changes: a run of dishes from one person needs the name once.
     String? attributed = sharedDiner;
-    for (final it in lines) {
+    for (var i = 0; i < lines.length; i++) {
+      final it = lines[i];
       final name = '${it['item_name'] ?? ''}'.trim();
+      final count = _trimZeros(_num(it['quantity']).abs());
       rows.add(ReceiptRow.cols([
-        ReceiptCell('${_trimZeros(_num(it['quantity']))} x',
-            align: TextAlign.right, widthFraction: _qtyFraction),
-        ReceiptCell(name,
-            align: TextAlign.left, widthFraction: 1 - _qtyFraction),
-      ], size: _dishSize, bold: true));
+        ReceiptCell(name, align: TextAlign.left, widthFraction: 0.8),
+        ReceiptCell(cancel ? '-$count' : addon ? '+$count' : count,
+            align: TextAlign.center, widthFraction: 0.2),
+      ], size: _dishSize, bold: true, verticalRules: true));
 
-      // Who ordered it, when a diner self-ordered from their phone. Small and
-      // indented into the name column so it cannot read as another dish.
+      // Who ordered it, when a diner self-ordered from their phone. Small, in
+      // the item column, so it cannot read as another dish.
       final diner = _diner(it);
       if (diner.isNotEmpty && diner != attributed) {
         attributed = diner;
         rows.add(ReceiptRow.cols([
-          const ReceiptCell('', widthFraction: _qtyFraction),
-          ReceiptCell('- $diner',
-              align: TextAlign.left, widthFraction: 1 - _qtyFraction),
-        ], size: _adminSize));
+          ReceiptCell('   - $diner', align: TextAlign.left, widthFraction: 0.8),
+          const ReceiptCell('', widthFraction: 0.2),
+        ], size: _adminSize, verticalRules: true));
       }
+      // Between items only — the rule that closes the table follows the last.
+      if (i < lines.length - 1) rows.add(ReceiptRow.rule(light: true));
     }
-
-    // The customer's instruction for the whole order. Printed under the dishes
-    // and boxed by rules so it cannot be mistaken for one — a chef reading a
-    // ticket top to bottom has to see "NO ONIONS" before plating, and until now
-    // an online-store note never reached the kitchen, let alone the paper.
-    final note = '${order['notes'] ?? ''}'.trim();
-    if (note.isNotEmpty) {
-      rows.add(ReceiptRow.rule());
-      rows.add(ReceiptRow.cols([
-        ReceiptCell('NOTE', align: TextAlign.left, widthFraction: 1),
-      ], size: _adminSize, bold: true));
-      rows.add(ReceiptRow.cols([
-        ReceiptCell(note, align: TextAlign.left, widthFraction: 1),
-      ], size: _dishSize, bold: true));
-    }
-
     rows.add(ReceiptRow.rule());
-    final count = lines.fold<double>(0, (s, it) => s + _num(it['quantity']));
-    rows.add(
-        ReceiptRow.center('${_trimZeros(count)} item(s)', size: _adminSize));
 
+    // 5a. A cancel: why, and the one instruction that matters.
+    if (cancel) {
+      final reason = '${order['reason'] ?? ''}'.trim();
+      if (reason.isNotEmpty) {
+        rows.add(ReceiptRow.cols([
+          ReceiptCell('Reason: $reason',
+              align: TextAlign.left, widthFraction: 1),
+        ], size: _headerSize, bold: true));
+      }
+      // A second black bar: a cancel is the one slip boxed top and bottom, so
+      // it cannot be taken for an order even when only half of it is seen.
+      rows.add(ReceiptRow.banner('DO NOT PREPARE', size: _headerSize));
+      return rows;
+    }
+
+    // 5b. How many plates in all, label left and count right like a bill's
+    // totals — the cook's check that nothing was missed.
+    final total = lines.fold<double>(0, (s, it) => s + _num(it['quantity']));
+    rows.add(ReceiptRow.cols([
+      const ReceiptCell('Total Items:', widthFraction: 0.6),
+      ReceiptCell(_trimZeros(total), align: TextAlign.right, widthFraction: 0.4),
+    ], size: _headerSize, bold: true));
+
+    // The customer's instruction for the whole order, under its own heading
+    // as a bill prints its Note. On the first slip only: an add-on repeating
+    // it would read as a new instruction.
+    final note = '${order['notes'] ?? ''}'.trim();
+    if (note.isNotEmpty && !addon) {
+      rows.add(ReceiptRow.rule());
+      rows.add(ReceiptRow.center('Note', size: _bodySize, bold: true));
+      rows.add(ReceiptRow.center(note, size: _dishSize, bold: true));
+    }
     return rows;
   }
 

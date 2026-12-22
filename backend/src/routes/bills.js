@@ -14,6 +14,7 @@ const { computeRoundOff, netUnitPrice } = require('../money');
 const { BILL_ITEMS_JOIN, BILL_ITEMS_ORDER } = require('../billItemsOrder');
 const { validateExtraData, isIndianMobile } = require('../validate');
 const { logMovement, REDATE_SALE_SQL, snapshotBillCosts } = require('../stockLedger');
+const { issueKot } = require('../kots');
 
 // "Retail & Warranty" shops: a finalized bill line sold against a
 // warranty-eligible item becomes a warranty record automatically (manual
@@ -192,7 +193,7 @@ async function attachPayments(bills) {
   for (const b of split) b.payments = byBill[String(b.id).toLowerCase()] || [];
   return bills;
 }
-const { stripBillPrefix, nextBillNumber } = require('../billNumber');
+const { stripBillPrefix, nextBillNumber, draftBillNumber, nextOrderNo, NUMBER_DRAFT_SQL } = require('../billNumber');
 const { parseAdditionalCharges, serializeCharges, attachCharges } = require('../charges');
 const {
   round2, parseCollections, checkCollections, pourIntoModes, recordCreditPayments,
@@ -760,12 +761,12 @@ async function fetchBill(billId, businessId) {
     .input('id', sql.UniqueIdentifier, billId)
     .input('business_id', sql.UniqueIdentifier, businessId)
     .query(`
-      SELECT b.id, b.business_id, b.bill_number, b.table_id, b.customer_name, b.customer_phone,
+      SELECT b.id, b.business_id, b.bill_number, b.order_no, b.table_id, b.customer_name, b.customer_phone,
              b.customer_address, b.customer_gstin,
              b.subtotal, b.tax_amount, b.discount_amount, b.charges_amount, b.additional_charges,
              b.warranty_extra_data,
              b.total, b.round_off, b.payment_mode, b.status, b.price_list_id,
-             b.printed_at, b.supply_type,
+             b.printed_at, b.supply_type, b.void_reason,
              b.payment_status, b.settled_at, b.settled_payment_mode, b.credit_amount,
              b.credit_collected,
              b.created_by_user_id, b.created_at, b.finalized_at, b.receipt_token,
@@ -822,7 +823,7 @@ async function fetchBill(billId, businessId) {
 
 // POST /api/bills
 router.post('/', requireAuth, async (req, res) => {
-  const { items, table_id, customer_name, customer_phone, customer_address, customer_gstin, customer_birthday, customer_anniversary, supply_type, payment_mode, status, client_bill_id, discount_amount, bill_number, round_off, additional_charges, payments, finalized_at, warranty_extra_data, quotation_id, redeem_points, offer_id } = req.body;
+  const { items, table_id, customer_name, customer_phone, customer_address, customer_gstin, customer_birthday, customer_anniversary, supply_type, payment_mode, status, client_bill_id, discount_amount, bill_number, round_off, additional_charges, payments, finalized_at, warranty_extra_data, quotation_id, redeem_points, offer_id, send_kot } = req.body;
 
   if (!items || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'items array is required and must not be empty' });
@@ -1108,16 +1109,23 @@ router.post('/', requireAuth, async (req, res) => {
 
       // Offline bills carry the number already printed on the customer's
       // receipt (bill_number) — keep it verbatim. Only bills created directly on
-      // the server (no client number) get a fresh server sequence.
+      // the server (no client number) get a fresh server sequence — a draft
+      // only once it is settled (see draftBillNumber).
       const billNumber = (bill_number && bill_number.trim())
         ? bill_number.trim()
-        : await nextBillNumber(transaction, req.user.business_id);
+        : billStatus === 'draft'
+          ? draftBillNumber()
+          : await nextBillNumber(transaction, req.user.business_id);
+      const orderNo = billStatus === 'draft'
+        ? await nextOrderNo(transaction, req.user.business_id)
+        : null;
       const receiptToken = generateReceiptToken();
 
       // Insert bill
       const billResult = await transaction.request()
         .input('business_id',     sql.UniqueIdentifier, req.user.business_id)
         .input('bill_number',     sql.NVarChar(50),     billNumber)
+        .input('order_no',        sql.Int,              orderNo)
         .input('table_id',        sql.UniqueIdentifier, table_id || null)
         .input('customer_name',   sql.NVarChar(200),    customer_name || null)
         .input('customer_phone',  sql.NVarChar(20),     customer_phone || null)
@@ -1146,7 +1154,7 @@ router.post('/', requireAuth, async (req, res) => {
         // An offline sale was ordered and finalized in one moment, so its
         // client time is both dates. A draft gets finalized_at on finalize.
         .query(`
-          INSERT INTO bills (business_id, bill_number, table_id, customer_name, customer_phone,
+          INSERT INTO bills (business_id, bill_number, order_no, table_id, customer_name, customer_phone,
                              customer_address, customer_gstin, supply_type,
                              subtotal, tax_amount, discount_amount, charges_amount, additional_charges,
                              warranty_extra_data,
@@ -1154,7 +1162,7 @@ router.post('/', requireAuth, async (req, res) => {
                              created_by_user_id, client_bill_id, receipt_token, price_list_id,
                              created_at, finalized_at, finalized_by_user_id)
           OUTPUT INSERTED.id
-          VALUES (@business_id, @bill_number, @table_id, @customer_name, @customer_phone,
+          VALUES (@business_id, @bill_number, @order_no, @table_id, @customer_name, @customer_phone,
                   @customer_address, @customer_gstin, @supply_type,
                   @subtotal, @tax_amount, @discount_amount, @charges_amount, @additional_charges,
                   @warranty_extra_data,
@@ -1261,9 +1269,16 @@ router.post('/', requireAuth, async (req, res) => {
       }
 
       await snapshotBillCosts(transaction, req.user.business_id, billId);
+      // Held from the order screen ("send to kitchen"): its first KOT. A bill
+      // settled on the spot is saved as a draft and finalized straight after,
+      // without send_kot — the kitchen gets nothing for it.
+      const kots = billStatus === 'draft' && send_kot === true
+        ? await issueKot(transaction, req.user.business_id, billId, { userId: req.user.user_id })
+        : [];
       await transaction.commit();
       // Real-time: stock moved — billing screens re-read their item list.
       if (inventoryEnabled) broadcast(req.user.business_id, { type: 'stock' });
+      if (kots.length) broadcast(req.user.business_id, { type: 'kot' });
 
       // The bill is saved — keep the customers table in step. Not awaited and
       // never throws (customers.js), so it cannot affect this sale.
@@ -1311,8 +1326,11 @@ router.post('/', requireAuth, async (req, res) => {
         lineItems,
       );
 
-      return res.status(201).json(redeemPlan.points
-        ? { ...created, loyalty_redeemed_points: redeemPlan.points } : created);
+      return res.status(201).json({
+        ...created,
+        ...(redeemPlan.points ? { loyalty_redeemed_points: redeemPlan.points } : {}),
+        kots,
+      });
     } catch (err) {
       await transaction.rollback();
       throw err;
@@ -1377,11 +1395,11 @@ router.get('/', requireAuth, async (req, res) => {
     }
 
     const billsResult = await request.query(`
-      SELECT b.id, b.business_id, b.bill_number, b.table_id, b.customer_name, b.customer_phone,
+      SELECT b.id, b.business_id, b.bill_number, b.order_no, b.table_id, b.customer_name, b.customer_phone,
              b.customer_address, b.customer_gstin,
              b.subtotal, b.tax_amount, b.discount_amount, b.charges_amount, b.additional_charges,
              b.warranty_extra_data,
-             b.total, b.round_off, b.payment_mode, b.status,
+             b.total, b.round_off, b.payment_mode, b.status, b.void_reason,
              b.payment_status, b.credit_amount, b.credit_collected,
              b.created_by_user_id, b.created_at, b.finalized_at, b.receipt_token,
              COALESCE(fu.name, cu.name) AS billed_by
@@ -1434,7 +1452,7 @@ router.get('/drafts', requireAuth, async (req, res) => {
     const billsResult = await pool.request()
       .input('business_id', sql.UniqueIdentifier, req.user.business_id)
       .query(`
-        SELECT b.id, b.business_id, b.bill_number, b.table_id, b.customer_name, b.customer_phone,
+        SELECT b.id, b.business_id, b.bill_number, b.order_no, b.table_id, b.customer_name, b.customer_phone,
                b.customer_address, b.customer_gstin,
                b.subtotal, b.tax_amount, b.discount_amount, b.charges_amount, b.additional_charges,
              b.warranty_extra_data,
@@ -1724,12 +1742,14 @@ async function finalizeWithTenders(billId, businessId, userId, { mode, split, co
       .input('business_id', sql.UniqueIdentifier, businessId)
       .input('sale_time', sql.DateTime2, saleTime)
       .query(`
+        ${NUMBER_DRAFT_SQL}
         UPDATE bills
         SET status = 'finalized', finalized_at = COALESCE(@sale_time, SYSUTCDATETIME()),
             finalized_by_user_id = @finalized_by_user_id,
             payment_mode = @payment_mode,
             payment_status = @payment_status, credit_amount = @credit_amount,
             credit_collected = @credit_collected
+        OUTPUT INSERTED.bill_number
         WHERE id = @id
         ${REDATE_SALE_SQL}
         ${HELD_STOCK_SQL}
@@ -1737,7 +1757,8 @@ async function finalizeWithTenders(billId, businessId, userId, { mode, split, co
     if (parts.length > 1) await insertPayments(transaction.request(), draft.id, parts);
     await recordCreditPayments(transaction, businessId, poured.rows, draft.id);
     await transaction.commit();
-    return { row: { ...draft, payment_mode: billMode }, creditPart, collected,
+    const billNumber = settled.recordset?.[0]?.bill_number ?? draft.bill_number;
+    return { row: { ...draft, bill_number: billNumber, payment_mode: billMode }, creditPart, collected,
       takeHeld: wantsHeldStock(settled) };
   } catch (err) {
     try { await transaction.rollback(); } catch (_) {}
@@ -1852,13 +1873,19 @@ router.put('/:id/finalize', requireAuth, cashierOrOwner, async (req, res) => {
       // So the credit → unpaid decision has to happen HERE, not only at create.
       // A credit bill becomes a finalized-but-unpaid sale (money collected later
       // via the Credit tab); every other mode is paid on finalize.
-      const result = await pool.request()
+      // A transaction so the draft's new number holds its lock (NUMBER_DRAFT_SQL).
+      const transaction = pool.transaction();
+      await transaction.begin();
+      let result;
+      try {
+        result = await transaction.request()
         .input('id', sql.UniqueIdentifier, req.params.id)
         .input('business_id', sql.UniqueIdentifier, req.user.business_id)
         .input('payment_mode', sql.NVarChar(20), payment_mode ?? null)
         .input('finalized_by_user_id', sql.UniqueIdentifier, req.user.user_id)
         .input('sale_time', sql.DateTime2, saleTime)
         .query(`
+          ${NUMBER_DRAFT_SQL}
           UPDATE bills
           SET status = 'finalized',
               -- The sale date: a bill held for days is dated when settled.
@@ -1878,6 +1905,11 @@ router.put('/:id/finalize', requireAuth, cashierOrOwner, async (req, res) => {
           ${REDATE_SALE_SQL}
           ${HELD_STOCK_SQL}
         `);
+        await transaction.commit();
+      } catch (err) {
+        try { await transaction.rollback(); } catch (_) {}
+        throw err;
+      }
 
       if (result.rowsAffected[0] === 0) {
         return res.status(404).json({ error: 'Draft bill not found' });
@@ -1963,14 +1995,25 @@ router.put('/:id/finalize', requireAuth, cashierOrOwner, async (req, res) => {
 router.put('/:id/mark-printed', requireAuth, async (req, res) => {
   try {
     await poolConnect;
-    const result = await pool.request()
-      .input('id', sql.UniqueIdentifier, req.params.id)
-      .input('business_id', sql.UniqueIdentifier, req.user.business_id)
-      .query(`
-        UPDATE bills SET printed_at = SYSUTCDATETIME()
-        OUTPUT INSERTED.table_id
-        WHERE id = @id AND business_id = @business_id AND status = 'draft'
-      `);
+    // The printed bill goes to the customer, so it takes its real number now.
+    const transaction = pool.transaction();
+    await transaction.begin();
+    let result;
+    try {
+      result = await transaction.request()
+        .input('id', sql.UniqueIdentifier, req.params.id)
+        .input('business_id', sql.UniqueIdentifier, req.user.business_id)
+        .query(`
+          ${NUMBER_DRAFT_SQL}
+          UPDATE bills SET printed_at = SYSUTCDATETIME()
+          OUTPUT INSERTED.table_id
+          WHERE id = @id AND business_id = @business_id AND status = 'draft'
+        `);
+      await transaction.commit();
+    } catch (err) {
+      try { await transaction.rollback(); } catch (_) {}
+      throw err;
+    }
     if (result.rowsAffected[0] === 0) {
       return res.status(404).json({ error: 'Draft bill not found' });
     }
@@ -2000,7 +2043,7 @@ router.put('/:id/mark-printed', requireAuth, async (req, res) => {
 
 // PUT /api/bills/:id/add-items
 router.put('/:id/add-items', requireAuth, async (req, res) => {
-  const { items } = req.body;
+  const { items, send_kot } = req.body;
 
   if (!items || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'items array is required' });
@@ -2009,6 +2052,7 @@ router.put('/:id/add-items', requireAuth, async (req, res) => {
   if (qtyError) return res.status(400).json({ error: qtyError });
 
   let addedLineItems = [];
+  let kots = [];
 
   try {
     await poolConnect;
@@ -2209,9 +2253,14 @@ router.put('/:id/add-items', requireAuth, async (req, res) => {
       addedLineItems = lineItems;
       await snapshotBillCosts(transaction, req.user.business_id, req.params.id);
       const unprintedTable = await clearPrinted(transaction, req.params.id, req.user.business_id);
+      if (send_kot === true) {
+        kots = await issueKot(transaction, req.user.business_id, req.params.id,
+          { userId: req.user.user_id, addOnly: true });
+      }
       await transaction.commit();
       if (inventoryEnabled) broadcast(req.user.business_id, { type: 'stock' });
       if (unprintedTable) broadcast(req.user.business_id, { type: 'tables' });
+      if (kots.length) broadcast(req.user.business_id, { type: 'kot' });
 
       // Collect targets that just crossed below their threshold, send one
       // notification. Handles variant lines via their own stock/threshold.
@@ -2241,7 +2290,7 @@ router.put('/:id/add-items', requireAuth, async (req, res) => {
       addedLineItems,
     );
 
-    return res.json(bill);
+    return res.json({ ...bill, kots });
   } catch (err) {
     if (err instanceof PricelessLineError) {
       return res.status(400).json({ error: err.message });
@@ -2253,11 +2302,12 @@ router.put('/:id/add-items', requireAuth, async (req, res) => {
 
 // PUT /api/bills/:id/update-items — replace all items on a draft bill
 router.put('/:id/update-items', requireAuth, async (req, res) => {
-  const { items, customer_name, customer_phone, customer_address, customer_gstin, customer_birthday, customer_anniversary, supply_type, discount_amount, additional_charges } = req.body;
+  const { items, customer_name, customer_phone, customer_address, customer_gstin, customer_birthday, customer_anniversary, supply_type, discount_amount, additional_charges, send_kot, cancel_reason } = req.body;
 
   if (!items || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'items array is required' });
   }
+  let kots = [];
   const qtyError = badQuantity(items);
   if (qtyError) return res.status(400).json({ error: qtyError });
   // Only overwrite a field when the key was actually sent, so callers that omit
@@ -2599,8 +2649,16 @@ router.put('/:id/update-items', requireAuth, async (req, res) => {
       // so only a changed amount un-prints the bill. The 'tables' broadcast
       // below covers a table this freed.
       await clearPrinted(transaction, req.params.id, req.user.business_id, payableBefore);
+      // Held again from the order screen: the kitchen gets what changed — an
+      // add-on for more, a cancel (with the waiter's reason) for less. The
+      // settle path re-sends the cart without send_kot and tells it nothing.
+      if (send_kot === true) {
+        kots = await issueKot(transaction, req.user.business_id, req.params.id,
+          { userId: req.user.user_id, reason: cancel_reason });
+      }
       await transaction.commit();
       if (inventoryEnabled) broadcast(req.user.business_id, { type: 'stock' });
+      if (kots.length) broadcast(req.user.business_id, { type: 'kot' });
     } catch (err) {
       await transaction.rollback();
       throw err;
@@ -2628,7 +2686,7 @@ router.put('/:id/update-items', requireAuth, async (req, res) => {
     broadcast(req.user.business_id, { type: 'kitchen' });
     broadcast(req.user.business_id, { type: bill.table_id ? 'tables' : 'drafts' });
 
-    return res.json(bill);
+    return res.json({ ...bill, kots });
   } catch (err) {
     if (err instanceof PricelessLineError) {
       return res.status(400).json({ error: err.message });
@@ -2665,6 +2723,10 @@ router.delete('/:id', requireAuth, cashierOrOwner, async (req, res) => {
     if (bill.status === 'voided') {
       return res.status(409).json({ error: 'Bill is already voided' });
     }
+    let kots = [];
+    // Picked or typed in History's void dialog. A query param: the app sends
+    // DELETE without a body. Optional, so older apps still void.
+    const voidReason = String(req.query.reason || '').trim().slice(0, 200) || null;
 
     // A cashier may cancel any open order and correct today's sales; an older
     // settled bill is the owner's call. Without this a cashier could take the
@@ -2683,8 +2745,9 @@ router.delete('/:id', requireAuth, cashierOrOwner, async (req, res) => {
       // any stock from being restored twice.
       const voidResult = await transaction.request()
         .input('id', sql.UniqueIdentifier, req.params.id)
+        .input('void_reason', sql.NVarChar(200), voidReason)
         .query(`
-          UPDATE bills SET status = 'voided'
+          UPDATE bills SET status = 'voided', void_reason = @void_reason
           WHERE id = @id AND status != 'voided'
         `);
 
@@ -2724,17 +2787,28 @@ router.delete('/:id', requireAuth, cashierOrOwner, async (req, res) => {
           `);
       }
 
+      // A held order cancelled while the kitchen has it: a cancel KOT takes
+      // back everything sent, so nobody keeps cooking for an empty table.
+      if (bill.status === 'draft') {
+        kots = await issueKot(transaction, req.user.business_id, req.params.id, {
+          userId: req.user.user_id,
+          closing: true,
+          reason: voidReason || (req.body && req.body.cancel_reason) || 'Order cancelled',
+        });
+      }
+
       await transaction.commit();
     } catch (err) {
       await transaction.rollback();
       throw err;
     }
+    if (kots.length) broadcast(req.user.business_id, { type: 'kot' });
 
     loyalty.sweep(req.user.business_id);
 
     audit.logBillVoided(
       { user_id: req.user.user_id, user_name: req.user.name || null },
-      { id: req.params.id, business_id: req.user.business_id, bill_number: bill.bill_number, total: bill.total, status: bill.status },
+      { id: req.params.id, business_id: req.user.business_id, bill_number: bill.bill_number, total: bill.total, status: bill.status, void_reason: voidReason },
       [],
     );
 

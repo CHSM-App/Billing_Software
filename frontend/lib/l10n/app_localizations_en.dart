@@ -661,6 +661,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String openOrdersOrderNo(String number) {
+    return 'Order #$number';
+  }
+
+  @override
   String openOrdersItemCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -1472,7 +1477,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get billingPaymentMode => 'Payment Mode';
 
   @override
-  String get billingSelectPaymentMode => 'Select payment mode';
+  String get billingSelectPaymentMode => 'Select';
+
+  @override
+  String get billingOpenOrder => 'Open order';
 
   @override
   String get billingAlreadyPrinted =>
@@ -2810,6 +2818,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String historyVoidConfirmBody(String number) {
     return 'Void bill $number? This cannot be undone.';
   }
+
+  @override
+  String get historyVoidReasonHint => 'Or type a reason';
+
+  @override
+  String historyVoidReason(String reason) {
+    return 'Void reason: $reason';
+  }
+
+  @override
+  String get voidReasonCustomerCancelled => 'Customer cancelled';
+
+  @override
+  String get voidReasonWrongItems => 'Wrong items billed';
+
+  @override
+  String get voidReasonWrongPrice => 'Wrong price / discount';
+
+  @override
+  String get voidReasonWrongPayment => 'Wrong payment mode';
+
+  @override
+  String get voidReasonDuplicate => 'Duplicate bill';
 
   @override
   String get historyNoPrinterConfigured =>
@@ -4951,17 +4982,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get printersRemove => 'Remove this printer';
 
   @override
-  String get printersAutoPrint => 'Auto-print';
+  String get printersAutoPrint => 'KOT printer';
 
   @override
-  String get printersAutoPrintTitle => 'Print new orders automatically';
+  String get printersAutoPrintTitle => 'This device prints KOTs';
 
   @override
-  String get printersAutoPrintHint => 'Works while the app is open';
+  String get printersAutoPrintHint =>
+      'Every held order\'s KOT prints here, whatever screen is open';
 
   @override
   String get printersAutoPrintWarning =>
-      'Turn this on for one device only, or tickets will print twice.';
+      'Turn this on for the device next to the kitchen printer. Each KOT still prints only once if two devices have it on.';
 
   @override
   String get printersTicketWidth => 'Ticket width';
@@ -5316,4 +5348,73 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get captionCopied => 'Caption copied';
+
+  @override
+  String kotPrintFailed(String error) {
+    return 'KOT did not print: $error';
+  }
+
+  @override
+  String get kotKeepAwake => 'Keep screen on';
+
+  @override
+  String get kotKeepAwakeHint =>
+      'So this device doesn\'t sleep and stop printing';
+
+  @override
+  String get kotCancelReasonTitle => 'Why is it cancelled?';
+
+  @override
+  String kotCancelReasonBody(String dishes) {
+    return 'The kitchen already has $dishes. A cancel slip will print with your reason.';
+  }
+
+  @override
+  String get kotCancelReasonSave => 'Cancel & save';
+
+  @override
+  String get kotReasonGuest => 'Guest cancelled';
+
+  @override
+  String get kotReasonWrongItem => 'Wrong item entered';
+
+  @override
+  String get kotReasonOutOfStock => 'Out of stock';
+
+  @override
+  String get kotReasonOther => 'Other';
+
+  @override
+  String get kotReasonOtherHint => 'Type the reason';
+
+  @override
+  String get kotListTitle => 'Kitchen tickets';
+
+  @override
+  String get kotNoneYet =>
+      'Nothing has gone to the kitchen for this order yet.';
+
+  @override
+  String get kotKindNew => 'New';
+
+  @override
+  String get kotKindAddon => 'Add-on';
+
+  @override
+  String get kotKindCancel => 'Cancel';
+
+  @override
+  String get kotStatusPrinted => 'Printed';
+
+  @override
+  String get kotStatusWaiting => 'Waiting for the KOT printer';
+
+  @override
+  String get kotStatusFailed => 'Did not print — retrying';
+
+  @override
+  String get kotReprint => 'Reprint';
+
+  @override
+  String get kotReprintQueued => 'Sent to the KOT printer again';
 }

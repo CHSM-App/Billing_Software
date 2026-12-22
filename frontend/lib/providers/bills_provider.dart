@@ -234,6 +234,7 @@ class BillsNotifier extends AsyncNotifier<List<Bill>> {
         id: b.id,
         businessId: b.businessId,
         billNumber: b.billNumber,
+        orderNo: b.orderNo,
         tableId: b.tableId,
         customerName: b.customerName,
         customerPhone: b.customerPhone,

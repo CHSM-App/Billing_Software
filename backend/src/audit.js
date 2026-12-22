@@ -145,8 +145,9 @@ async function logBillVoided(actor, bill, items) {
     entity_id:    bill.id,
     entity_label: bill.bill_number,
     old_value:    { status: bill.status, total: bill.total },
-    new_value:    { status: 'voided' },
-    description:  `Bill ${bill.bill_number} voided — ₹${bill.total} reversed`,
+    new_value:    { status: 'voided', void_reason: bill.void_reason || null },
+    description:  `Bill ${bill.bill_number} voided — ₹${bill.total} reversed`
+                  + (bill.void_reason ? ` — reason: ${bill.void_reason}` : ''),
   });
 }
 

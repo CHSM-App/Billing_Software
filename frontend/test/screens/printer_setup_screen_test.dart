@@ -32,7 +32,7 @@ void main() {
     expect(find.text('No printer connected'), findsOneWidget);
     expect(find.text('Tickets print on the bill printer (MPT-III)'),
         findsOneWidget);
-    expect(find.text('Print new orders automatically'), findsOneWidget);
+    expect(find.text('This device prints KOTs'), findsOneWidget);
 
     await tester.tap(find.text('Connect a printer'));
     await tester.pumpAndSettle();

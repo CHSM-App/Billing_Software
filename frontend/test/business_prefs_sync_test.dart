@@ -17,12 +17,17 @@ void main() {
     expect(await getMajorCategoryOrder('biz1'), '["Tea","Snacks"]');
     expect(await getPaperSize(), PaperSizes.mm58);
     expect(await getKitchenPaperSize(), PaperSizes.mm112);
-    expect(await getKitchenAutoPrint(), true);
+  });
+
+  // Which device prints KOTs is that device's own switch. A shop-wide value
+  // (from an older app) turned every waiter's phone into a KOT printer.
+  test('a server kitchen_auto_print never switches this device to KOT printer', () async {
+    await syncBusinessPrefs({'kitchen_auto_print': true});
+    expect(await getKotPrinterDevice(), false);
   });
 
   test('never saved on the server (nulls): the device keeps its own', () async {
     await savePaperSize(PaperSizes.mm58);
-    await saveKitchenAutoPrint(true);
     await syncBusinessPrefs({
       'major_category_order': null,
       'paper_size': null,
@@ -30,6 +35,5 @@ void main() {
       'kitchen_auto_print': null,
     });
     expect(await getPaperSize(), PaperSizes.mm58);
-    expect(await getKitchenAutoPrint(), true);
   });
 }

@@ -147,7 +147,9 @@ describe('PUT /api/bills/:id/finalize — split', () => {
       .mockResolvedValueOnce(ok([], 0));
     const res = await finalize({ payment_mode: 'upi' });
     expect(res.status).toBe(200);
-    expect(mockTransaction.begin).not.toHaveBeenCalled();
+    // Not the tender path (which reads the draft locked first). It still runs
+    // in a transaction: the draft takes its bill number at settle.
+    expect(ran(/FROM bills WITH \(UPDLOCK/)).toBe(false);
     expect(ran(/bill_payments|credit_payments/)).toBe(false);
   });
 

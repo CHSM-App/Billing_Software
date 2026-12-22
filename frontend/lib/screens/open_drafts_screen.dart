@@ -47,7 +47,8 @@ class OpenDraftsScreen extends ConsumerStatefulWidget {
         b.tableNumber,
         b.customerName,
         b.customerPhone,
-        b.billNumber,
+        if (b.hasBillNumber) b.billNumber,
+        if (b.orderNo != null) '#${b.orderNo}',
       ].whereType<String>().join(' ').toLowerCase();
 
   /// Oldest order first (#1 is the one waiting longest), then the search and
@@ -371,7 +372,17 @@ class _DraftTicketState extends State<_DraftTicket> {
             (hasName ? ' · ${draft.customerName!.trim()}' : '')
         : hasName
             ? draft.customerName!.trim()
-            : l10n.openOrdersBillNumber(draft.billNumber);
+            // A held order has no bill number yet — it goes by its Order no.
+            // An offline draft has neither until it syncs.
+            : draft.orderNo != null
+                ? l10n.openOrdersOrderNo('${draft.orderNo}')
+                : draft.hasBillNumber
+                    ? l10n.openOrdersBillNumber(draft.displayNumber)
+                    : l10n.reportsParcel;
+    // Shown under a table/name title, so every card carries its Order no.
+    final orderTag = draft.orderNo != null && (draft.tableNumber != null || hasName)
+        ? ' · ${l10n.openOrdersOrderNo('${draft.orderNo}')}'
+        : '';
     final timeLabel =
         orderTimeLabel(context, draft.createdAt.toUtc().toIso8601String());
 
@@ -452,7 +463,7 @@ class _DraftTicketState extends State<_DraftTicket> {
                                   l10n.openOrdersItemCount(draft.items
                                       .fold<double>(
                                           0, (s, it) => s + it.quantity)
-                                      .toInt()),
+                                      .toInt()) + orderTag,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -504,8 +515,11 @@ class _DraftTicketState extends State<_DraftTicket> {
                                   size: 13, color: AppColors.info),
                               const SizedBox(width: 4),
                               Flexible(
+                                // Printed = it took its real bill number then.
                                 child: Text(
-                                  l10n.openOrdersPrintedAwaitingPayment,
+                                  draft.hasBillNumber
+                                      ? '${l10n.openOrdersBillNumber(draft.displayNumber)} · ${l10n.openOrdersPrintedAwaitingPayment}'
+                                      : l10n.openOrdersPrintedAwaitingPayment,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(

@@ -541,10 +541,11 @@ class RasterLab {
     const borderInset = 3.0 * ss;
     const padX = 10.0 * ss;
     const gapY = 7.0 * ss;
+    const bannerPadY = 6.0 * ss;
     final contentW = renderW - padX * 2;
 
     ui.Paragraph mk(String text, double size, TextAlign align, bool bold,
-        double maxW, {bool italic = false}) {
+        double maxW, {bool italic = false, bool inverted = false}) {
       final fontStyle = italic ? FontStyle.italic : FontStyle.normal;
       final b = ui.ParagraphBuilder(ui.ParagraphStyle(
         textAlign: align,
@@ -559,7 +560,7 @@ class RasterLab {
         ellipsis: '…',
       ))
         ..pushStyle(ui.TextStyle(
-          color: const Color(0xFF000000),
+          color: inverted ? const Color(0xFFFFFFFF) : const Color(0xFF000000),
           fontFamily: fonts.first,
           fontFamilyFallback: fonts.skip(1).toList(),
           fontSize: size * ss,
@@ -616,9 +617,11 @@ class RasterLab {
         totalH += h + gapY;
       } else if (r.isCenter) {
         final p = mk(r.cells.first.text, r.size, TextAlign.center, r.bold,
-            contentW, italic: r.italic);
-        measured.add(_MRow.center(p, p.height));
-        totalH += p.height + gapY;
+            contentW, italic: r.italic, inverted: r.inverted);
+        // A banner's black bar reaches past its text by bannerPadY each side.
+        final h = p.height + (r.inverted ? bannerPadY * 2 : 0);
+        measured.add(_MRow.center(p, h, inverted: r.inverted));
+        totalH += h + gapY;
       } else {
         // Multi-column: content-fitted pixel widths for ruled rows, otherwise
         // each cell gets widthFraction*contentW.
@@ -672,7 +675,16 @@ class RasterLab {
         );
         y += m.height + gapY;
       } else if (m.isCenter) {
-        canvas.drawParagraph(m.paras.first, Offset(padX, y));
+        if (m.inverted) {
+          canvas.drawRect(
+            Rect.fromLTWH(borderInset, snapToGrid(y, ss),
+                renderW - borderInset * 2, m.height),
+            Paint()..color = const Color(0xFF000000),
+          );
+          canvas.drawParagraph(m.paras.first, Offset(padX, y + bannerPadY));
+        } else {
+          canvas.drawParagraph(m.paras.first, Offset(padX, y));
+        }
         y += m.height + gapY;
       } else {
         final pad = m.verticalRules ? _cellPadX * ss : 0.0;
@@ -1196,8 +1208,16 @@ class ReceiptRow {
       this.verticalRules = false,
       this.spread = false,
       this.light = false,
+      this.inverted = false,
       this.image,
       this.qr = false});
+
+  /// White text on a solid black bar, edge to edge — a heading that cannot be
+  /// missed (the KOT's NEW / ADD-ON / CANCEL). Costs ink, so use sparingly.
+  final bool inverted;
+  factory ReceiptRow.banner(String t, {double size = 24}) => ReceiptRow._(
+      [ReceiptCell(t, align: TextAlign.center)],
+      size: size, bold: true, isCenter: true, inverted: true);
 
   /// A centred picture (the shop logo, or a payment QR when [qr]), scaled to
   /// fit — see _renderRows.
@@ -1246,6 +1266,7 @@ class _MRow {
   final bool isRule;
   final bool verticalRules;
   final bool light;
+  final bool inverted;
   final ui.Image? image;
   final double imageW;
   const _MRow._(this.paras, this.colWidths, this.height,
@@ -1253,12 +1274,13 @@ class _MRow {
       this.isRule = false,
       this.verticalRules = false,
       this.light = false,
+      this.inverted = false,
       this.image,
       this.imageW = 0});
   factory _MRow.image(ui.Image img, double w, double h) =>
       _MRow._(const [], null, h, image: img, imageW: w);
-  factory _MRow.center(ui.Paragraph p, double h) =>
-      _MRow._([p], null, h, isCenter: true);
+  factory _MRow.center(ui.Paragraph p, double h, {bool inverted = false}) =>
+      _MRow._([p], null, h, isCenter: true, inverted: inverted);
   factory _MRow.cols(List<ui.Paragraph> ps, List<double> colWidths, double h,
           {bool verticalRules = false}) =>
       _MRow._(ps, colWidths, h, verticalRules: verticalRules);

@@ -1226,6 +1226,12 @@ abstract class AppLocalizations {
   /// **'Bill #{number}'**
   String openOrdersBillNumber(String number);
 
+  /// No description provided for @openOrdersOrderNo.
+  ///
+  /// In en, this message translates to:
+  /// **'Order #{number}'**
+  String openOrdersOrderNo(String number);
+
   /// No description provided for @openOrdersItemCount.
   ///
   /// In en, this message translates to:
@@ -2729,8 +2735,14 @@ abstract class AppLocalizations {
   /// No description provided for @billingSelectPaymentMode.
   ///
   /// In en, this message translates to:
-  /// **'Select payment mode'**
+  /// **'Select'**
   String get billingSelectPaymentMode;
+
+  /// No description provided for @billingOpenOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Open order'**
+  String get billingOpenOrder;
 
   /// No description provided for @billingAlreadyPrinted.
   ///
@@ -5031,6 +5043,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Void bill {number}? This cannot be undone.'**
   String historyVoidConfirmBody(String number);
+
+  /// No description provided for @historyVoidReasonHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Or type a reason'**
+  String get historyVoidReasonHint;
+
+  /// No description provided for @historyVoidReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Void reason: {reason}'**
+  String historyVoidReason(String reason);
+
+  /// No description provided for @voidReasonCustomerCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Customer cancelled'**
+  String get voidReasonCustomerCancelled;
+
+  /// No description provided for @voidReasonWrongItems.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong items billed'**
+  String get voidReasonWrongItems;
+
+  /// No description provided for @voidReasonWrongPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong price / discount'**
+  String get voidReasonWrongPrice;
+
+  /// No description provided for @voidReasonWrongPayment.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong payment mode'**
+  String get voidReasonWrongPayment;
+
+  /// No description provided for @voidReasonDuplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicate bill'**
+  String get voidReasonDuplicate;
 
   /// No description provided for @historyNoPrinterConfigured.
   ///
@@ -8677,25 +8731,25 @@ abstract class AppLocalizations {
   /// No description provided for @printersAutoPrint.
   ///
   /// In en, this message translates to:
-  /// **'Auto-print'**
+  /// **'KOT printer'**
   String get printersAutoPrint;
 
   /// No description provided for @printersAutoPrintTitle.
   ///
   /// In en, this message translates to:
-  /// **'Print new orders automatically'**
+  /// **'This device prints KOTs'**
   String get printersAutoPrintTitle;
 
   /// No description provided for @printersAutoPrintHint.
   ///
   /// In en, this message translates to:
-  /// **'Works while the app is open'**
+  /// **'Every held order\'s KOT prints here, whatever screen is open'**
   String get printersAutoPrintHint;
 
   /// No description provided for @printersAutoPrintWarning.
   ///
   /// In en, this message translates to:
-  /// **'Turn this on for one device only, or tickets will print twice.'**
+  /// **'Turn this on for the device next to the kitchen printer. Each KOT still prints only once if two devices have it on.'**
   String get printersAutoPrintWarning;
 
   /// No description provided for @printersTicketWidth.
@@ -9345,6 +9399,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Caption copied'**
   String get captionCopied;
+
+  /// No description provided for @kotPrintFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'KOT did not print: {error}'**
+  String kotPrintFailed(String error);
+
+  /// No description provided for @kotKeepAwake.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep screen on'**
+  String get kotKeepAwake;
+
+  /// No description provided for @kotKeepAwakeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'So this device doesn\'t sleep and stop printing'**
+  String get kotKeepAwakeHint;
+
+  /// No description provided for @kotCancelReasonTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Why is it cancelled?'**
+  String get kotCancelReasonTitle;
+
+  /// No description provided for @kotCancelReasonBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The kitchen already has {dishes}. A cancel slip will print with your reason.'**
+  String kotCancelReasonBody(String dishes);
+
+  /// No description provided for @kotCancelReasonSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel & save'**
+  String get kotCancelReasonSave;
+
+  /// No description provided for @kotReasonGuest.
+  ///
+  /// In en, this message translates to:
+  /// **'Guest cancelled'**
+  String get kotReasonGuest;
+
+  /// No description provided for @kotReasonWrongItem.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong item entered'**
+  String get kotReasonWrongItem;
+
+  /// No description provided for @kotReasonOutOfStock.
+  ///
+  /// In en, this message translates to:
+  /// **'Out of stock'**
+  String get kotReasonOutOfStock;
+
+  /// No description provided for @kotReasonOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get kotReasonOther;
+
+  /// No description provided for @kotReasonOtherHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Type the reason'**
+  String get kotReasonOtherHint;
+
+  /// No description provided for @kotListTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Kitchen tickets'**
+  String get kotListTitle;
+
+  /// No description provided for @kotNoneYet.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing has gone to the kitchen for this order yet.'**
+  String get kotNoneYet;
+
+  /// No description provided for @kotKindNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New'**
+  String get kotKindNew;
+
+  /// No description provided for @kotKindAddon.
+  ///
+  /// In en, this message translates to:
+  /// **'Add-on'**
+  String get kotKindAddon;
+
+  /// No description provided for @kotKindCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get kotKindCancel;
+
+  /// No description provided for @kotStatusPrinted.
+  ///
+  /// In en, this message translates to:
+  /// **'Printed'**
+  String get kotStatusPrinted;
+
+  /// No description provided for @kotStatusWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the KOT printer'**
+  String get kotStatusWaiting;
+
+  /// No description provided for @kotStatusFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Did not print — retrying'**
+  String get kotStatusFailed;
+
+  /// No description provided for @kotReprint.
+  ///
+  /// In en, this message translates to:
+  /// **'Reprint'**
+  String get kotReprint;
+
+  /// No description provided for @kotReprintQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent to the KOT printer again'**
+  String get kotReprintQueued;
 }
 
 class _AppLocalizationsDelegate

@@ -654,6 +654,11 @@ class AppLocalizationsMr extends AppLocalizations {
   }
 
   @override
+  String openOrdersOrderNo(String number) {
+    return 'ऑर्डर #$number';
+  }
+
+  @override
   String openOrdersItemCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -1468,7 +1473,10 @@ class AppLocalizationsMr extends AppLocalizations {
   String get billingPaymentMode => 'पेमेंट पद्धत';
 
   @override
-  String get billingSelectPaymentMode => 'पेमेंट पद्धत निवडा';
+  String get billingSelectPaymentMode => 'निवडा';
+
+  @override
+  String get billingOpenOrder => 'ओपन ऑर्डर';
 
   @override
   String get billingAlreadyPrinted =>
@@ -2809,6 +2817,29 @@ class AppLocalizationsMr extends AppLocalizations {
   String historyVoidConfirmBody(String number) {
     return 'बिल $number रद्द करायचे? हे पुन्हा बदलता येणार नाही.';
   }
+
+  @override
+  String get historyVoidReasonHint => 'किंवा कारण टाइप करा';
+
+  @override
+  String historyVoidReason(String reason) {
+    return 'रद्द करण्याचे कारण: $reason';
+  }
+
+  @override
+  String get voidReasonCustomerCancelled => 'ग्राहकाने रद्द केले';
+
+  @override
+  String get voidReasonWrongItems => 'चुकीच्या वस्तू बिल केल्या';
+
+  @override
+  String get voidReasonWrongPrice => 'चुकीची किंमत / सूट';
+
+  @override
+  String get voidReasonWrongPayment => 'चुकीची पेमेंट पद्धत';
+
+  @override
+  String get voidReasonDuplicate => 'डुप्लिकेट बिल';
 
   @override
   String get historyNoPrinterConfigured =>
@@ -4953,17 +4984,18 @@ class AppLocalizationsMr extends AppLocalizations {
   String get printersRemove => 'हा प्रिंटर काढा';
 
   @override
-  String get printersAutoPrint => 'ऑटो-प्रिंट';
+  String get printersAutoPrint => 'KOT प्रिंटर';
 
   @override
-  String get printersAutoPrintTitle => 'नवीन ऑर्डर आपोआप प्रिंट करा';
+  String get printersAutoPrintTitle => 'हे डिव्हाइस KOT प्रिंट करते';
 
   @override
-  String get printersAutoPrintHint => 'ॲप उघडे असताना चालते';
+  String get printersAutoPrintHint =>
+      'होल्ड केलेल्या प्रत्येक ऑर्डरचा KOT इथे प्रिंट होतो, कोणतीही स्क्रीन उघडी असो';
 
   @override
   String get printersAutoPrintWarning =>
-      'हे फक्त एका डिव्हाइसवर चालू करा, नाहीतर तिकिटे दोनदा छापली जातील.';
+      'किचन प्रिंटरजवळच्या डिव्हाइसवर हे चालू करा. दोन डिव्हाइसवर चालू असले तरी प्रत्येक KOT एकदाच प्रिंट होतो.';
 
   @override
   String get printersTicketWidth => 'तिकीट रुंदी';
@@ -5318,4 +5350,72 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String get captionCopied => 'कॅप्शन कॉपी केले';
+
+  @override
+  String kotPrintFailed(String error) {
+    return 'KOT प्रिंट झाला नाही: $error';
+  }
+
+  @override
+  String get kotKeepAwake => 'स्क्रीन चालू ठेवा';
+
+  @override
+  String get kotKeepAwakeHint =>
+      'म्हणजे हे डिव्हाइस झोपणार नाही आणि प्रिंट थांबणार नाही';
+
+  @override
+  String get kotCancelReasonTitle => 'रद्द का केले?';
+
+  @override
+  String kotCancelReasonBody(String dishes) {
+    return 'किचनकडे आधीच $dishes गेले आहे. तुमच्या कारणासह रद्दची स्लिप प्रिंट होईल.';
+  }
+
+  @override
+  String get kotCancelReasonSave => 'रद्द करा व सेव्ह करा';
+
+  @override
+  String get kotReasonGuest => 'ग्राहकाने रद्द केले';
+
+  @override
+  String get kotReasonWrongItem => 'चुकीचा पदार्थ टाकला';
+
+  @override
+  String get kotReasonOutOfStock => 'स्टॉक संपला';
+
+  @override
+  String get kotReasonOther => 'इतर';
+
+  @override
+  String get kotReasonOtherHint => 'कारण लिहा';
+
+  @override
+  String get kotListTitle => 'किचन तिकिटे';
+
+  @override
+  String get kotNoneYet => 'या ऑर्डरचे अजून काहीही किचनकडे गेलेले नाही.';
+
+  @override
+  String get kotKindNew => 'नवीन';
+
+  @override
+  String get kotKindAddon => 'अधिक';
+
+  @override
+  String get kotKindCancel => 'रद्द';
+
+  @override
+  String get kotStatusPrinted => 'प्रिंट झाले';
+
+  @override
+  String get kotStatusWaiting => 'KOT प्रिंटरची वाट पाहत आहे';
+
+  @override
+  String get kotStatusFailed => 'प्रिंट झाले नाही — पुन्हा प्रयत्न सुरू';
+
+  @override
+  String get kotReprint => 'पुन्हा प्रिंट';
+
+  @override
+  String get kotReprintQueued => 'KOT प्रिंटरकडे पुन्हा पाठवले';
 }

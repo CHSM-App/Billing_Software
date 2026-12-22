@@ -743,6 +743,9 @@ class Bill {
   final String id;
   final String businessId;
   final String billNumber;
+  /// A held order's daily Order no. (Order #12) — set on drafts (migration
+  /// 095). Null on bills billed in one step and from older backends.
+  final int? orderNo;
   final String? tableId;
   /// Display number of the table this bill belongs to (null for retail bills).
   /// Printed on the receipt so a table order is identifiable.
@@ -773,6 +776,9 @@ class Bill {
   /// cash / upi / card / other / credit — or 'split', paid in the [payments].
   final String paymentMode;
   final String status;
+  /// Why a voided bill was voided (migration 097). Null otherwise, and on
+  /// bills voided before reasons were asked.
+  final String? voidReason;
   /// 'paid' | 'unpaid'. Unpaid means a credit (udhaari) bill awaiting
   /// settlement. Defaults to 'paid' for older bills / partial responses.
   final String paymentStatus;
@@ -852,6 +858,11 @@ class Bill {
   /// A quotation keeps its 'QT-' so it can't pass for an invoice number.
   String get displayNumber =>
       status == 'quotation' ? billNumber : stripBillPrefix(billNumber);
+
+  /// False while a held order is still on its 'DRAFT-…' placeholder: it gets
+  /// its real bill number only when settled (or printed under pay after
+  /// print). Until then it is known by [orderNo].
+  bool get hasBillNumber => !billNumber.startsWith('DRAFT-');
 
   /// What a [Quotation] stores: the billing page's cart as a bill, in exactly
   /// the keys [Bill.fromJson] reads back, so a saved quote reopens into the
@@ -941,6 +952,7 @@ class Bill {
     required this.id,
     required this.businessId,
     required this.billNumber,
+    this.orderNo,
     this.tableId,
     this.tableNumber,
     this.customerName,
@@ -957,6 +969,7 @@ class Bill {
     this.roundOff = 0.0,
     required this.paymentMode,
     required this.status,
+    this.voidReason,
     this.paymentStatus = 'paid',
     required this.createdByUserId,
     this.billedBy,
@@ -983,6 +996,7 @@ class Bill {
         // fields; default them so the model parses in both contexts.
         businessId: j['business_id'] ?? '',
         billNumber: j['bill_number'],
+        orderNo: (j['order_no'] as num?)?.toInt(),
         tableId: j['table_id'],
         tableNumber: j['table_number'],
         customerName: j['customer_name'],
@@ -1007,6 +1021,7 @@ class Bill {
             : 0.0,
         paymentMode: j['payment_mode'],
         status: j['status'] ?? 'finalized',
+        voidReason: j['void_reason'] as String?,
         paymentStatus: j['payment_status'] ?? 'paid',
         createdByUserId: j['created_by_user_id'] ?? '',
         billedBy: j['billed_by'] as String?,
@@ -1796,6 +1811,14 @@ class OnlineOrder {
   /// billing screen straight from the order card.
   final String? billId;
   final String? billNumber;
+  /// The draft bill's daily Order no. — what the order goes by until it is
+  /// settled and [billNumber] stops being a 'DRAFT-…' placeholder.
+  final int? billOrderNo;
+
+  /// The reference to show staff: the Order no. while unsettled, else the bill.
+  String? get billRef => billStatus == 'draft' && billOrderNo != null
+      ? '#$billOrderNo'
+      : billNumber;
 
   /// Status of the draft bill this order became — 'draft' until staff settle it,
   /// then 'finalized'/'voided'. Null while the order is still pending or was
@@ -1825,6 +1848,7 @@ class OnlineOrder {
     this.rejectReason,
     this.billId,
     this.billNumber,
+    this.billOrderNo,
     this.billStatus,
     required this.createdAt,
     required this.items,
@@ -1874,6 +1898,7 @@ class OnlineOrder {
         rejectReason: j['reject_reason'] as String?,
         billId: j['bill_id'] as String?,
         billNumber: j['bill_number'] as String?,
+        billOrderNo: (j['order_no'] as num?)?.toInt(),
         billStatus: j['bill_status'] as String?,
         createdAt: DateTime.parse(j['created_at']),
         items: ((j['items'] as List?) ?? const [])

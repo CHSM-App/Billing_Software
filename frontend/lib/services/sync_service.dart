@@ -267,6 +267,8 @@ class SyncService {
       ..._chargesPayload(row),
       'payment_mode': row['payment_mode'],
       'status': 'draft',
+      // An order held offline: it reaches the kitchen once it reaches us.
+      'send_kot': true,
     };
   }
 }

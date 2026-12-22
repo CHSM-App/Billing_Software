@@ -39,11 +39,13 @@ class OnlineOrdersNotifier extends AsyncNotifier<List<OnlineOrder>> {
     }
   }
 
-  /// Accept an order, creating its draft bill. Returns the new bill number.
+  /// Accept an order, creating its draft bill. Returns what it goes by: its
+  /// Order no. ('#3') — a draft has no real bill number until it is settled.
   Future<String?> accept(String id, {bool paymentVerified = false}) async {
     final res = await api.acceptOnlineOrder(id, paymentVerified: paymentVerified);
     await refreshSilently();
-    return res['bill_number'] as String?;
+    final orderNo = res['order_no'];
+    return orderNo != null ? '#$orderNo' : res['bill_number'] as String?;
   }
 
   Future<void> reject(String id, String reason) async {

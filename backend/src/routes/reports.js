@@ -1557,10 +1557,12 @@ router.get('/gst-pack', requireAuth, ownerOnly, async (req, res) => {
         WHERE b.business_id = @business_id AND b.status = 'finalized'
           AND b.finalized_at >= @from_dt AND b.finalized_at <= @to_dt
         ORDER BY b.finalized_at, b.bill_number`),
-      // Cancelled invoices, for Table 13.
+      // Cancelled invoices, for Table 13. Only ones that were issued: a voided
+      // held order (never finalized) was never an invoice.
       q(`
         SELECT bill_number FROM bills
         WHERE business_id = @business_id AND status = 'voided'
+          AND finalized_at IS NOT NULL
           AND created_at >= @from_dt AND created_at <= @to_dt`),
       // Credit notes, with the B2B/B2C facts of the bill each one corrects.
       q(`

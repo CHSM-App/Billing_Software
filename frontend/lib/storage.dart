@@ -170,15 +170,14 @@ class AuthStorage {
   static const _keyDefaultSacCode   = 'default_sac_code';
   // FSSAI license number — printed on the receipt for food businesses when set.
   static const _keyFssaiNumber      = 'fssai_number';
-  // Cached bill-number prefix (e.g. 'INV'), so offline receipts use the same
-  // invoice prefix as online instead of a jarring 'LOCAL-'. Refreshed whenever
-  // the business profile is fetched.
-  static const _keyBillPrefix       = 'bill_prefix';
   // Offline bill numbering: 'INV-<deviceTag>-<seq>' e.g. INV-a7f4-0001.
   //   • _keyDeviceTag — a 4-char random tag generated ONCE per install, so two
   //     devices billing offline never produce the same number.
-  //   • _keyOfflineSeq — a monotonic 4-digit counter (wraps at 9999) that
+  //   • _keyOfflineSeq — a monotonic counter (4 digits, grows past 9999 —
+  //     never wraps, a repeat would fail the unique bill_number on sync) that
   //     persists across offline sessions and continues where it left off.
+  //     From FY 2027-28 each financial year gets its own counter
+  //     ('offline_bill_seq_27') and number: '27ABCD-0001'.
   // The number is kept as-is on sync (it's printed and given to the customer),
   // so it must be globally unique — the device tag guarantees that.
   static const _keyDeviceTag        = 'offline_device_tag';
@@ -190,7 +189,13 @@ class AuthStorage {
   // Kitchen (KOT) printing. Independent of the billing paper size above: the
   // kitchen commonly runs a second, narrower roll, and a shop that prints
   // A4 invoices still wants a thermal ticket for the cooks.
-  static const _keyKitchenAutoPrint = 'kitchen_auto_print';
+  // This device is the shop's KOT printer (per device, never synced: the shop
+  // has one or two, and a waiter's phone must not start claiming slips).
+  static const _keyKotPrinterDevice = 'kot_printer_device';
+  // Keep the KOT printer's screen on so it doesn't sleep and stop printing.
+  static const _keyKotKeepAwake = 'kot_keep_awake';
+  // Random id naming this install to the server when it claims a KOT.
+  static const _keyDeviceId = 'device_id';
   static const _keyKitchenPaperSize = 'kitchen_paper_size';
   static const _keyRecentNetworkPrinters = 'recent_network_printers';
   // Ad-hoc warranty/extra-detail labels typed on the spot (e.g. "Vehicle",
@@ -356,18 +361,6 @@ class AuthStorage {
     };
   }
 
-  Future<void> saveBillPrefix(String prefix) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyBillPrefix, prefix);
-  }
-
-  /// The cached invoice prefix, defaulting to 'INV' when unknown.
-  Future<String> getBillPrefix() async {
-    final prefs = await SharedPreferences.getInstance();
-    final p = prefs.getString(_keyBillPrefix)?.trim();
-    return (p == null || p.isEmpty) ? 'INV' : p;
-  }
-
   // Shop logo, cached as bytes so receipts can print it offline. logo_url is
   // the server path it was downloaded from (with its ?v= stamp), so a re-sync
   // only downloads again when the owner actually changed the logo.
@@ -468,16 +461,17 @@ class AuthStorage {
     return prefs.getString(_keyChargeSuggestions(businessId));
   }
 
-  /// A stable 4-char UPPERCASE alphanumeric tag unique to THIS install,
-  /// generated once and reused. Embedded in offline bill numbers so two devices
-  /// billing offline never produce the same number. Existing installs that saved
-  /// a lowercase tag are upper-cased on read (no regeneration — that would break
-  /// the number's continuity).
+  /// A stable 4-char UPPERCASE tag unique to THIS install, generated once and
+  /// reused. Embedded in offline bill numbers so two devices billing offline
+  /// never produce the same number. Letters only, without the look-alike I and
+  /// O, so it reads apart from the year and counter around it ('27ABCD-0001').
+  /// Existing installs keep their saved tag, digits and all, upper-cased on
+  /// read (no regeneration — that would break the number's continuity).
   Future<String> getDeviceTag() async {
     final prefs = await SharedPreferences.getInstance();
     final existing = prefs.getString(_keyDeviceTag);
     if (existing != null && existing.isNotEmpty) return existing.toUpperCase();
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
     final rng = Random.secure();
     final tag = List.generate(4, (_) => chars[rng.nextInt(chars.length)]).join();
     await prefs.setString(_keyDeviceTag, tag);
@@ -485,17 +479,37 @@ class AuthStorage {
   }
 
   /// Builds the next OFFLINE bill number: `INV-<deviceTag>-<seq>`, e.g.
-  /// 'INV-a7f4-0001'. The 4-digit counter persists and continues across offline
-  /// sessions (wraps at 9999). This number is kept verbatim when the bill later
-  /// syncs — it's printed and handed to the customer, so it must not change; the
-  /// device tag keeps it globally unique.
+  /// 'INV-a7f4-0001'. The counter persists and continues across offline
+  /// sessions. This number is kept verbatim when the bill later syncs — it's
+  /// printed and handed to the customer, so it must not change; the device tag
+  /// keeps it globally unique. From FY 2027-28 (IST, from 1 April) the counter
+  /// restarts each year and the number is `<yy><tag>-<seq>`, '27ABCD-0001':
+  /// no 'INV' (the tag already marks it offline, and the business prefix
+  /// can't push it past GST's 16 characters), and the leading year digits keep
+  /// stripBillPrefix from cutting it down to a bare '0001' that would look like
+  /// the server's bill (server bills: 'INV-27-0001', see billNumber.js).
   Future<String> nextOfflineBillNumber() async {
     final prefs = await SharedPreferences.getInstance();
     final tag = await getDeviceTag();
-    final current = prefs.getInt(_keyOfflineSeq) ?? 0;
-    final next = current >= 9999 ? 1 : current + 1;
-    await prefs.setInt(_keyOfflineSeq, next);
-    return 'INV-$tag-${next.toString().padLeft(4, '0')}';
+    final fy = financialYearTag(DateTime.now());
+    final key = fy == null ? _keyOfflineSeq : '${_keyOfflineSeq}_$fy';
+    final next = (prefs.getInt(key) ?? 0) + 1;
+    await prefs.setInt(key, next);
+    return offlineBillNumber(fy, tag, next);
+  }
+
+  /// 'INV-AB12-0001' before FY 2027-28 (fy null), '27ABCD-0001' from it.
+  static String offlineBillNumber(String? fy, String tag, int seq) {
+    final n = seq.toString().padLeft(4, '0');
+    return fy == null ? 'INV-$tag-$n' : '$fy$tag-$n';
+  }
+
+  /// The FY's 2-digit start year in IST ('27' for Apr 2027 – Mar 2028), or
+  /// null before FY 2027-28, when bills carry no year.
+  static String? financialYearTag(DateTime now) {
+    final ist = now.toUtc().add(const Duration(minutes: 330));
+    final fy = ist.month < 4 ? ist.year - 1 : ist.year;
+    return fy >= 2027 ? (fy % 100).toString().padLeft(2, '0') : null;
   }
 
   Future<void> savePaperSize(String size) async {
@@ -510,17 +524,40 @@ class AuthStorage {
     return PaperSizes.all.contains(s) ? s! : PaperSizes.mm80;
   }
 
-  Future<void> saveKitchenAutoPrint(bool on) async {
+  Future<void> saveKotPrinterDevice(bool on) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_keyKitchenAutoPrint, on);
+    await prefs.setBool(_keyKotPrinterDevice, on);
   }
 
-  /// Whether a kitchen ticket prints by itself when a new order arrives.
-  /// Off by default — a shop that has never set up a kitchen printer must not
-  /// start firing failed print jobs after an update.
-  Future<bool> getKitchenAutoPrint() async {
+  /// Whether this device prints the shop's KOTs. Off by default — a device
+  /// that has never set up a kitchen printer must not start claiming slips.
+  Future<bool> getKotPrinterDevice() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyKitchenAutoPrint) ?? false;
+    return prefs.getBool(_keyKotPrinterDevice) ?? false;
+  }
+
+  Future<void> saveKotKeepAwake(bool on) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyKotKeepAwake, on);
+  }
+
+  /// Keep the screen on while this device is the KOT printer. On by default:
+  /// a printer that dozes off prints nothing until someone wakes it.
+  Future<bool> getKotKeepAwake() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyKotKeepAwake) ?? true;
+  }
+
+  /// This install's id, made on first use. Not a hardware id — only tells the
+  /// server which device holds a KOT claim.
+  Future<String> getDeviceId() async {
+    final prefs = await SharedPreferences.getInstance();
+    final id = prefs.getString(_keyDeviceId);
+    if (id != null) return id;
+    final rnd = Random.secure();
+    final made = List.generate(16, (_) => rnd.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    await prefs.setString(_keyDeviceId, made);
+    return made;
   }
 
   Future<void> saveKitchenPaperSize(String size) async {
@@ -638,14 +675,17 @@ class AuthStorage {
   /// back and restored after the wipe so logging out doesn't reset them.
   /// The printer hardware on this device doesn't change with who is signed in,
   /// so the chosen printers ('active_printer' / 'kitchen_printer', owned by
-  /// PrinterService), paper sizes and kitchen auto-print survive too.
+  /// PrinterService), paper sizes, the KOT printer switches and the device
+  /// id survive too.
   static const _keysSurvivingLogout = [
     'app_language',
     'active_printer',
     'kitchen_printer',
     _keyPaperSize,
     _keyKitchenPaperSize,
-    _keyKitchenAutoPrint,
+    _keyKotPrinterDevice,
+    _keyKotKeepAwake,
+    _keyDeviceId,
     _keyRecentNetworkPrinters,
   ];
 
@@ -733,8 +773,6 @@ Future<Map<String, dynamic>> getSession()      => AuthStorage.instance.getSessio
 Future<String?> getBusinessId()                => AuthStorage.instance.getBusinessId();
 Future<String?> getUserId()                    => AuthStorage.instance.getUserId();
 Future<void>    clearSession()                 => AuthStorage.instance.clearSession();
-Future<void>    saveBillPrefix(String prefix)  => AuthStorage.instance.saveBillPrefix(prefix);
-Future<String>  getBillPrefix()                => AuthStorage.instance.getBillPrefix();
 Future<String?> getLogoUrl()                   => AuthStorage.instance.getLogoUrl();
 Future<void>    saveLogo(String? url, List<int>? bytes) => AuthStorage.instance.saveLogo(url, bytes);
 Future<Uint8List?> getLogoBytes()              => AuthStorage.instance.getLogoBytes();
@@ -760,8 +798,11 @@ Future<String>  nextOfflineBillNumber()        => AuthStorage.instance.nextOffli
 Future<String>  getDeviceTag()                 => AuthStorage.instance.getDeviceTag();
 Future<void>    savePaperSize(String size)     => AuthStorage.instance.savePaperSize(size);
 Future<String>  getPaperSize()                 => AuthStorage.instance.getPaperSize();
-Future<void>    saveKitchenAutoPrint(bool on)  => AuthStorage.instance.saveKitchenAutoPrint(on);
-Future<bool>    getKitchenAutoPrint()          => AuthStorage.instance.getKitchenAutoPrint();
+Future<void>    saveKotPrinterDevice(bool on)  => AuthStorage.instance.saveKotPrinterDevice(on);
+Future<bool>    getKotPrinterDevice()          => AuthStorage.instance.getKotPrinterDevice();
+Future<void>    saveKotKeepAwake(bool on)      => AuthStorage.instance.saveKotKeepAwake(on);
+Future<bool>    getKotKeepAwake()              => AuthStorage.instance.getKotKeepAwake();
+Future<String>  getDeviceId()                  => AuthStorage.instance.getDeviceId();
 Future<void>    saveKitchenPaperSize(String s) => AuthStorage.instance.saveKitchenPaperSize(s);
 Future<String>  getKitchenPaperSize()          => AuthStorage.instance.getKitchenPaperSize();
 Future<List<String>> getRecentNetworkPrinters() => AuthStorage.instance.getRecentNetworkPrinters();

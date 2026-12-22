@@ -24,7 +24,9 @@ void main() {
       'kitchen_printer': '{"name":"Pass"}',
       'paper_size': 'mm58',
       'kitchen_paper_size': 'mm80',
-      'kitchen_auto_print': true,
+      'kot_printer_device': true,
+      'kot_keep_awake': false,
+      'device_id': 'abc123',
       'recent_network_printers': ['192.168.1.50:9100'],
       'warranty_label_suggestions': ['IMEI'],
     });
@@ -36,7 +38,9 @@ void main() {
     expect(prefs.getString('kitchen_printer'), '{"name":"Pass"}');
     expect(await getPaperSize(), 'mm58');
     expect(await getKitchenPaperSize(), 'mm80');
-    expect(await getKitchenAutoPrint(), isTrue);
+    expect(await getKotPrinterDevice(), isTrue);
+    expect(await getKotKeepAwake(), isFalse);
+    expect(await getDeviceId(), 'abc123');
     expect(await getRecentNetworkPrinters(), ['192.168.1.50:9100']);
     expect(prefs.getStringList('warranty_label_suggestions'), isNull);
   });

@@ -26,7 +26,8 @@ const { serializeCharges } = require('../charges');
 const { taxOnLines, netOfLines } = require('../menuPricing');
 const audit = require('../audit');
 const { upsertCustomer } = require('../customers');
-const { nextBillNumber } = require('../billNumber');
+const { draftBillNumber, nextOrderNo } = require('../billNumber');
+const { issueKot } = require('../kots');
 
 const router = express.Router();
 
@@ -74,7 +75,7 @@ router.get('/', requireAuth, async (req, res) => {
                o.subtotal, o.delivery_charge, o.total,
                o.amount_due, o.paid_amount, o.payment_txn_id, o.payment_status,
                o.status, o.reject_reason, o.bill_id, o.decided_at, o.created_at,
-               b.bill_number, b.status AS bill_status
+               b.bill_number, b.order_no, b.status AS bill_status
         FROM online_orders o
         LEFT JOIN bills b ON b.id = o.bill_id
         WHERE o.business_id = @business_id
@@ -163,8 +164,9 @@ router.post('/:id/accept', requireAuth, canDecide, async (req, res) => {
       throw { httpStatus: 400, message: 'This order has no items' };
     }
 
-    // Bill number: INV-#### using the same scheme as the POS.
-    const billNumber = await nextBillNumber(transaction, req.user.business_id);
+    // A draft: its real number is drawn when it is settled.
+    const billNumber = draftBillNumber();
+    const orderNo = await nextOrderNo(transaction, req.user.business_id);
 
     // Delivery rides the existing additional-charges model (migration 035):
     // it is folded into total but is NOT part of the taxable base.
@@ -184,6 +186,7 @@ router.post('/:id/accept', requireAuth, canDecide, async (req, res) => {
     const billRes = await transaction.request()
       .input('business_id', sql.UniqueIdentifier, req.user.business_id)
       .input('bill_number', sql.NVarChar(50), billNumber)
+      .input('order_no', sql.Int, orderNo)
       .input('customer_name', sql.NVarChar(200), order.customer_name)
       .input('customer_phone', sql.NVarChar(20), order.customer_phone)
       .input('subtotal', sql.Decimal(10, 2), subtotal)
@@ -198,11 +201,11 @@ router.post('/:id/accept', requireAuth, canDecide, async (req, res) => {
       .input('notes', sql.NVarChar(500), order.note || null)
       .input('receipt_token', sql.NVarChar(16), generateReceiptToken())
       .query(`
-        INSERT INTO bills (business_id, bill_number, table_id, customer_name, customer_phone,
+        INSERT INTO bills (business_id, bill_number, order_no, table_id, customer_name, customer_phone,
                            subtotal, tax_amount, charges_amount, additional_charges, total,
                            payment_mode, status, created_by_user_id, receipt_token, notes)
-        OUTPUT INSERTED.id, INSERTED.bill_number
-        VALUES (@business_id, @bill_number, NULL, @customer_name, @customer_phone,
+        OUTPUT INSERTED.id, INSERTED.bill_number, INSERTED.order_no
+        VALUES (@business_id, @bill_number, @order_no, NULL, @customer_name, @customer_phone,
                 @subtotal, @tax_amount, @charges_amount, @additional_charges, @total,
                 'cash', 'draft', @created_by, @receipt_token, @notes)
       `);
@@ -250,6 +253,9 @@ router.post('/:id/accept', requireAuth, canDecide, async (req, res) => {
         WHERE id = @id
       `);
 
+    // Accepting is what sends an online order to the kitchen.
+    const kots = await issueKot(transaction, req.user.business_id, bill.id, { userId: req.user.user_id });
+
     await transaction.commit();
 
     // Not awaited, never throws — see customers.js.
@@ -259,6 +265,7 @@ router.post('/:id/accept', requireAuth, canDecide, async (req, res) => {
     broadcast(req.user.business_id, { type: 'drafts' });
     broadcast(req.user.business_id, { type: 'kitchen' });
     broadcast(req.user.business_id, { type: 'store' });
+    if (kots.length) broadcast(req.user.business_id, { type: 'kot' });
 
     audit.logOnlineOrderAccepted(
       { user_id: req.user.user_id, user_name: req.user.name, business_id: req.user.business_id },
@@ -270,6 +277,7 @@ router.post('/:id/accept', requireAuth, canDecide, async (req, res) => {
       success: true,
       bill_id: bill.id,
       bill_number: bill.bill_number,
+      order_no: bill.order_no,
       order_number: order.order_number,
     });
   } catch (err) {

@@ -41,6 +41,15 @@ describe('nextBillNumber', () => {
     expect(seen.sql).not.toMatch(/COUNT\(\*\)/);
   });
 
+  test('from FY 2027-28 the IST financial year joins the prefix', async () => {
+    const seen = {};
+    // The SQL returns the year-tagged prefix; the number is built from it.
+    expect(await nextBillNumber(txReturning({ cnt: 0, bill_prefix: 'INV-27' }, seen), 'b')).toBe('INV-27-0001');
+    expect(seen.sql).toMatch(/DATEADD\(MINUTE, 330, SYSUTCDATETIME\(\)\)/);
+    expect(seen.sql).toMatch(/MONTH\(@bn_today\) < 4/);
+    expect(seen.sql).toMatch(/@bn_fy >= 2027/);
+  });
+
   test('starts at 0001 with the default prefix', async () => {
     expect(await nextBillNumber(txReturning({ cnt: 0, bill_prefix: null }), 'b')).toBe('INV-0001');
     expect(await nextBillNumber(txReturning(null), 'b')).toBe('INV-0001');

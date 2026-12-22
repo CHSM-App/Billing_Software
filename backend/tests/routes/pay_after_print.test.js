@@ -46,6 +46,8 @@ describe('PUT /api/bills/:id/mark-printed', () => {
     expect(res.status).toBe(200);
     expect(sqlOf(0)).toMatch(/printed_at = SYSUTCDATETIME\(\)/);
     expect(sqlOf(0)).toMatch(/status = 'draft'/);
+    // The printed paper is the invoice: it takes its bill number now.
+    expect(sqlOf(0)).toMatch(/bill_number LIKE 'DRAFT-%'/);
     expect(sqlOf(1)).toMatch(/UPDATE tables SET status = 'billed'/);
     // A finalize in between must not leave the table billed with no bill.
     expect(sqlOf(1)).toMatch(/EXISTS[\s\S]*status = 'draft'/);

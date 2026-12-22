@@ -25,6 +25,7 @@ import '../widgets/bottom_nav_bar.dart';
 import '../widgets/floating_bar_physics.dart';
 import '../widgets/whatsapp_mark.dart';
 import '../widgets/stock_target_picker.dart' show isRestaurantBusiness;
+import '../widgets/kot_sheet.dart';
 import '../widgets/skeletons.dart';
 import '../widgets/warranty_extra_fields_editor.dart';
 import '../services/bill_settings.dart' show billSettingsProvider;
@@ -173,6 +174,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   final List<_PayRow> _payRows = [];
   // Settle was tried with a row's mode unpicked: its field shows the error.
   bool _payModeMissing = false;
+  // Shakes the unpicked mode field each time settling is refused for it.
+  late final AnimationController _payShake = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 400));
+  // The loaded draft's order no — shown in the app bar.
+  int? _orderNo;
+  // Billing tab only: the free table a NEW order is parked on (null = open
+  // order). An order opened from a table / Open Orders keeps its own.
+  TableModel? _pickedTable;
+  String? get _tableId => widget.tableId ?? _pickedTable?.id;
+  String? get _tableNumber => widget.tableNumber ?? _pickedTable?.tableNumber;
   // Pins the settle confirm box to the action row, so it stays right above
   // the buttons even while the closing keyboard moves the row.
   final _settleRowLink = LayerLink();
@@ -230,6 +241,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _savingDraft = false;
   bool _savingQuote = false;
   bool _draftLoaded = false;
+  // What the kitchen already has for this held order, by item|variant —
+  // taking any of it off asks for a reason (it prints on the cancel KOT).
+  final Map<String, double> _sentQty = {};
+  final Map<String, String> _sentNames = {};
 
   // Search bar expand state
   bool _searchExpanded = false;
@@ -479,6 +494,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_globalKeyHandler);
     _searchAnimCtrl.dispose();
+    _payShake.dispose();
     _header.dispose();
     _searchFocus.dispose();
     _searchController.dispose();
@@ -608,6 +624,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           Bill.fromJson(await getBill(widget.activeBillId!));
       final allItems = itemsAsync.value!;
       ref.read(cartProvider.notifier).loadFromBill(bill, allItems);
+      // A held order's dishes are what the kitchen has been sent (every Hold
+      // sends a KOT). A quotation was never sent anywhere.
+      if (widget.quotation == null) {
+        _sentQty.clear();
+        for (final it in bill.items) {
+          final k = '${it.itemId}|${it.variantId}';
+          _sentQty[k] = (_sentQty[k] ?? 0) + it.quantity;
+          _sentNames[k] = it.itemName;
+        }
+      }
       // An owner's quotation can carry hand-typed prices and discounts that
       // locked staff may not bill (a held draft keeps them — the server
       // carries them over). Bill it as the server will.
@@ -621,6 +647,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           // picks the mode again unless it was prepaid online.
           _resetPayRows(bill.hasOnlinePrepayment ? 'upi' : '');
           _billPrinted = bill.printedAt != null;
+          // A quotation's bill is not an order — it has no order no.
+          if (widget.quotation == null) _orderNo = bill.orderNo;
           if (bill.hasOnlinePrepayment) _prefillOnlinePayment(bill);
           if (bill.customerName != null) {
             _customerNameController.text = bill.customerName!;
@@ -1297,6 +1325,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       // Scaffold, hidden under the phone's cart sheet.
       _payModeMissing = true;
       _onPayRowsChanged();
+      HapticFeedback.heavyImpact();
+      HapticFeedback.vibrate();
+      _payShake.forward(from: 0);
       return false;
     }
     for (final line in _prevDueLines) {
@@ -1455,6 +1486,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       for (final r in _payRows)
         if (!identical(r, row)) r.mode
     };
+    final missing = _payModeMissing && row.mode.isEmpty;
     return Padding(
       key: row.key,
       padding: EdgeInsets.only(top: i == 0 ? 0 : AppSpacing.space8),
@@ -1462,7 +1494,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         children: [
           Expanded(
             flex: 5,
-            child: DropdownButtonFormField<String>(
+            child: AnimatedBuilder(
+              animation: _payShake,
+              // A decaying side-to-side shake on the unpicked field only.
+              builder: (_, child) => Transform.translate(
+                offset: Offset(
+                    missing
+                        ? math.sin(_payShake.value * math.pi * 6) *
+                            8 *
+                            (1 - _payShake.value)
+                        : 0,
+                    0),
+                child: child,
+              ),
+              child: DropdownButtonFormField<String>(
               // The field keeps its first value; the key makes a mode
               // changed elsewhere (a reset) show up.
               key: ValueKey('${identityHashCode(row)}-${row.mode}'),
@@ -1471,9 +1516,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               decoration: InputDecoration(
                 labelText: i == 0 ? l10n.billingPaymentMode : null,
                 isDense: true,
-                errorText: _payModeMissing && row.mode.isEmpty
-                    ? l10n.billingSelectPaymentMode
-                    : null,
+                errorText: missing ? l10n.billingSelectPaymentMode : null,
               ),
               items: [
                 // Blank: back to "not chosen" — settling then asks for one.
@@ -1493,6 +1536,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               onChanged: (v) {
                 if (v != null) _setPayMode(row, v);
               },
+            ),
             ),
           ),
           const SizedBox(width: AppSpacing.space8),
@@ -2181,10 +2225,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     try {
       final businessId = await getBusinessId() ?? '';
       final userId = await getUserId() ?? '';
-      // Offline drafts share the finalized-bill scheme: 'INV-<deviceTag>-####'
-      // (device tag keeps it globally unique across devices; kept as-is on sync).
-      final draftNumber = await nextOfflineBillNumber();
-
       double subtotal = 0;
       double taxAmount = 0;
       // GST off → tax ignored entirely, even for items with a leftover tax_rate.
@@ -2232,13 +2272,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           (subtotal + taxAmount + chargesTotal).toStringAsFixed(2));
       final customerName = _customerNameController.text.trim().nullIfEmpty;
       final customerPhone = _customerPhoneController.text.trim().nullIfEmpty;
-      final tableId = widget.tableId;
+      final tableId = _tableId;
 
       final queued = await OfflineService.instance.queueOfflineDraft({
         'business_id': businessId,
         'user_id': userId,
         'table_id': tableId,
-        'table_number': widget.tableNumber,
+        'table_number': _tableNumber,
         'customer_name': customerName,
         'customer_phone': customerPhone,
         'customer_address': _customerAddress,
@@ -2261,9 +2301,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       final localBill = Bill(
         id: localId,
         businessId: businessId,
-        billNumber: draftNumber,
+        // A held order takes no invoice number (offline or not): the server
+        // numbers it when it is settled.
+        billNumber: 'DRAFT-$localId',
         tableId: tableId,
-        tableNumber: widget.tableNumber,
+        tableNumber: _tableNumber,
         customerName: customerName,
         customerPhone: customerPhone,
         subtotal: subtotal,
@@ -2314,6 +2356,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         _discountPctController.clear();
         _discountAmtController.clear();
         _clearCharges();
+        _pickedTable = null;
         if (mounted) setState(() => _savingDraft = false);
       }
     } catch (e) {
@@ -2349,12 +2392,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return;
     }
     if (_savingDraft) return; // guard against a double-tap before we pop
+    // Asked before the save: the screen closes the moment it starts.
+    final cancelReason = await _cancelReasonIfNeeded();
+    if (cancelReason == null || !mounted || _savingDraft) return;
     setState(() => _savingDraft = true);
 
     // Started NOW, while the cart and fields are still here — the root tab
     // clears them below. Awaited in the background block.
-    final save = _sendDraft();
-    final tableId = widget.tableId;
+    final save = _sendDraft(cancelReason: cancelReason.nullIfEmpty);
+    final tableId = _tableId;
     // Capture the notifiers NOW. After Navigator.pop this ConsumerState is
     // disposed and its `ref` becomes defunct — using it for the background
     // reconcile would silently no-op (this was why the table never updated).
@@ -2423,10 +2469,108 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }());
   }
 
+  /// Before a Hold: if it takes dishes off that the kitchen already has, ask
+  /// why — the answer prints on the cancel KOT. '' = nothing was taken off;
+  /// null = the waiter backed out, so don't save.
+  Future<String?> _cancelReasonIfNeeded() async {
+    if (!isRestaurantBusiness(ref.read(businessTypeProvider))) return '';
+    final now = <String, double>{};
+    for (final e in ref.read(cartProvider)) {
+      final k = '${e.item.id}|${e.variant?.id}';
+      now[k] = (now[k] ?? 0) + e.quantity;
+    }
+    String fmt(double q) =>
+        q == q.roundToDouble() ? q.toInt().toString() : q.toStringAsFixed(2);
+    final removed = [
+      for (final MapEntry(:key, :value) in _sentQty.entries)
+        if ((now[key] ?? 0) < value - 0.001)
+          '${fmt(value - (now[key] ?? 0))} x ${_sentNames[key]}',
+    ];
+    if (removed.isEmpty) return '';
+    final l10n = context.l10n;
+    final presets = [
+      l10n.kotReasonGuest,
+      l10n.kotReasonWrongItem,
+      l10n.kotReasonOutOfStock,
+    ];
+    final other = TextEditingController();
+    String? picked;
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(l10n.kotCancelReasonTitle),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l10n.kotCancelReasonBody(removed.join(', '))),
+                const SizedBox(height: 12),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final p in [...presets, l10n.kotReasonOther])
+                    // Colours set here, as on the expenses screen: the
+                    // theme's chip label is white in a dialog.
+                    ChoiceChip(
+                      label: Text(p),
+                      selected: picked == p,
+                      onSelected: (_) => setLocal(() => picked = p),
+                      showCheckmark: false,
+                      selectedColor: AppColors.primary.withValues(alpha: 0.15),
+                      labelStyle: TextStyle(
+                          color: picked == p
+                              ? AppColors.primary
+                              : AppColors.textSecondary,
+                          fontWeight: picked == p
+                              ? FontWeight.w700
+                              : FontWeight.normal),
+                    ),
+                ]),
+                if (picked == l10n.kotReasonOther) ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: other,
+                    autofocus: true,
+                    maxLength: 200,
+                    decoration:
+                        InputDecoration(hintText: l10n.kotReasonOtherHint),
+                    onChanged: (_) => setLocal(() {}),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(l10n.commonCancel)),
+            FilledButton(
+              onPressed: picked == null ||
+                      (picked == l10n.kotReasonOther &&
+                          other.text.trim().isEmpty)
+                  ? null
+                  : () => Navigator.pop(
+                      ctx,
+                      picked == l10n.kotReasonOther
+                          ? other.text.trim()
+                          : picked),
+              child: Text(l10n.kotCancelReasonSave),
+            ),
+          ],
+        ),
+      ),
+    );
+    other.dispose();
+    return reason;
+  }
+
   /// Saves the cart as a draft on the server: updates the reopened one, else
   /// creates it. Everything is read before the first await, so callers may
   /// clear the cart right after calling this.
-  Future<Map<String, dynamic>> _sendDraft() async {
+  ///
+  /// Every caller is a Hold (park, or print-and-pay-later), so the kitchen is
+  /// sent what changed — a KOT. [cancelReason] goes on its cancel slip.
+  Future<Map<String, dynamic>> _sendDraft({String? cancelReason}) async {
     final payload = _cartPayload;
     final activeBillId = widget.activeBillId;
     // Persist any customer details entered on the draft so they survive the
@@ -2443,6 +2587,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // every charge clears them on the draft rather than leaving stale ones.
     final additionalCharges = _chargesPayload();
     final priceListId = _priceListId;
+    // Only a restaurant has a kitchen; a shop's held order prints no KOT.
+    final kitchen = isRestaurantBusiness(ref.read(businessTypeProvider));
     if (activeBillId != null) {
       return updateBillItems(
         activeBillId,
@@ -2456,13 +2602,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         discountAmount: discountAmount,
         additionalCharges: additionalCharges,
         priceListId: priceListId,
+        sendKot: kitchen,
+        cancelReason: cancelReason,
       );
     }
     return createBill({
       'items': payload,
-      'table_id': widget.tableId,
+      'table_id': _tableId,
       'payment_mode': _draftMode,
       'status': 'draft',
+      if (kitchen) 'send_kot': true,
       'price_list_id': priceListId,
       if (customerName != null) 'customer_name': customerName,
       if (customerPhone != null) 'customer_phone': customerPhone,
@@ -2491,6 +2640,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _discountPctController.clear();
     _discountAmtController.clear();
     _clearCharges();
+    _pickedTable = null; // the next order starts as an open order
   }
 
   /// Pay after print (Billing Setup): save the cart as a draft, print it with
@@ -2522,14 +2672,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return;
     }
     if (_savingDraft) return;
+    final cancelReason = await _cancelReasonIfNeeded();
+    if (cancelReason == null || !mounted || _savingDraft) return;
     if (inSheet) Navigator.pop(context);
     setState(() => _savingDraft = true);
     unawaited(_rememberUsedCharges());
-    final tableId = widget.tableId;
+    final tableId = _tableId;
     try {
       final Map<String, dynamic> saved;
       try {
-        saved = await _sendDraft();
+        saved = await _sendDraft(cancelReason: cancelReason.nullIfEmpty);
       } catch (e) {
         // Nothing new on the server — the cart stays for a retry.
         final msg = e is ApiException ? e.message : l10n.billingSaveFailed;
@@ -3888,13 +4040,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       // no separate receipt for the old bills.
       final bill = Bill.fromJson(result);
       if (bill.collected.isNotEmpty) setState(_clearPrevDue);
-
-      // Cache the invoice prefix from the authoritative bill number (e.g. the
-      // 'INV' in 'INV-0007'), so offline receipts reuse the same prefix.
-      final dash = bill.billNumber.lastIndexOf('-');
-      if (dash > 0) {
-        unawaited(saveBillPrefix(bill.billNumber.substring(0, dash)));
-      }
       if (!mounted) return;
       // A settled table is free again — optimistically empty it so the Tables
       // screen reflects that the instant we pop, before the reconcile fetch.
@@ -4061,8 +4206,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     try {
       final businessId = await getBusinessId() ?? '';
       final userId = await getUserId() ?? '';
-      // Offline bills get an 'INV-<deviceTag>-####' number: a per-device tag +
-      // 4-digit counter, globally unique across devices. This number is printed
+      // Offline bills get an 'INV-<deviceTag>-####' number ('27ABCD-####' from
+      // FY 2027-28): a per-device tag + counter, globally unique across
+      // devices (see nextOfflineBillNumber). This number is printed
       // and given to the customer, so it is kept UNCHANGED when the bill syncs.
       final offlineBillNumber = await nextOfflineBillNumber();
 
@@ -4260,8 +4406,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       // A placeholder number for the preview; the real bill gets its number when
       // finalized (online) or from nextOfflineBillNumber() (offline).
       billNumber: widget.activeBillId ?? 'PREVIEW',
-      tableId: widget.tableId,
-      tableNumber: widget.tableNumber,
+      tableId: _tableId,
+      tableNumber: _tableNumber,
       customerName: _customerNameController.text.trim().nullIfEmpty,
       customerPhone: _customerPhoneController.text.trim().nullIfEmpty,
       customerAddress: _customerAddress,
@@ -4604,6 +4750,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ref.listen(cartProvider, (_, __) => _billPrinted = false);
     final businessName = ref.watch(businessNameProvider);
     final userName = ref.watch(userNameProvider);
+    // The app bar's title flips to the order label once the cart has items.
+    ref.watch(cartItemCountProvider.select((n) => n > 0));
     final isWide = MediaQuery.of(context).size.width >= 720;
     _menuLayout = ref.watch(billingLayoutProvider) == 'menu';
 
@@ -4959,37 +5107,57 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final isPushed = widget.tableId != null ||
         widget.activeBillId != null ||
         widget.onBillDone != null;
+    // While an order is open the title says what it is — "Table 5 · Order
+    // #12" or "Open order" — instead of the business name.
+    final orderOpen = ref.read(cartItemCountProvider) > 0 ||
+        widget.tableId != null ||
+        widget.activeBillId != null;
+    final titleStyle = Theme.of(context).textTheme.titleLarge;
+    final tableNumber = _tableNumber;
+    final orderLabel = tableNumber != null
+        ? l10n.billingTableNumber(tableNumber)
+        : l10n.billingOpenOrder;
+    final orderNo =
+        _orderNo == null ? null : l10n.openOrdersOrderNo('$_orderNo');
+    final titleKey = orderOpen ? '$orderLabel|$orderNo' : businessName;
     final title = AnimatedOpacity(
         opacity: _searchExpanded ? 0.0 : 1.0,
         duration: const Duration(milliseconds: 200),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(businessName,
-                style: Theme.of(context).textTheme.titleLarge,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis),
-            if (widget.tableNumber != null)
-              Container(
-                margin: const EdgeInsets.only(top: 2),
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryLight,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  l10n.billingTableNumber(widget.tableNumber!),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 11,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 300),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          // Left-aligned like the plain title, not centred in the bar.
+          layoutBuilder: (current, previous) => Stack(
+            alignment: Alignment.centerLeft,
+            children: [...previous, if (current != null) current],
+          ),
+          transitionBuilder: (child, anim) => FadeTransition(
+            opacity: anim,
+            child: SlideTransition(
+              position: Tween(begin: const Offset(0, 0.4), end: Offset.zero)
+                  .animate(anim),
+              child: child,
+            ),
+          ),
+          child: Text.rich(
+            key: ValueKey(titleKey),
+            orderOpen
+                ? TextSpan(children: [
+                    TextSpan(text: orderLabel),
+                    if (orderNo != null)
+                      TextSpan(
+                        text: ' · $orderNo',
+                        style: const TextStyle(
+                            color: AppColors.error,
+                            fontWeight: FontWeight.w700),
                       ),
-                ),
-              ),
-          ],
+                  ])
+                : TextSpan(text: businessName),
+            style: titleStyle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
       );
     return ShellAppBar(
@@ -5667,6 +5835,68 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ];
   }
 
+  /// Restaurant with tables: which table the order is on. A new order (the
+  /// Billing tab) starts as an open order and may be parked on any free table;
+  /// one opened from a table or Open Orders shows its own, read-only — there
+  /// is no moving a saved order between tables.
+  Widget? _tablePicker(AppLocalizations l10n, WidgetRef ref) {
+    if (ref.watch(businessTypeProvider) != 'restaurant_with_tables') {
+      return null;
+    }
+    final style = Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: AppColors.primaryDark, fontWeight: FontWeight.w600);
+    final decoration = BoxDecoration(
+      color: AppColors.primaryLight,
+      borderRadius: BorderRadius.circular(AppRadius.large),
+    );
+    final tableNumber = _tableNumber;
+    String label(String? n) =>
+        n == null ? l10n.billingOpenOrder : l10n.billingTableNumber(n);
+    if (widget.tableId != null || widget.activeBillId != null) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: decoration,
+        child: Text(label(tableNumber),
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+      );
+    }
+    final tables = ref.watch(tablesProvider).valueOrNull ?? const [];
+    if (tables.isEmpty) return null;
+    // Free tables, plus the picked one even if another device has just
+    // taken it — the dropdown's value must stay among its items.
+    final options = [
+      for (final t in tables)
+        if ((t.activeBillId == null && t.status != 'occupied') ||
+            t.id == _pickedTable?.id)
+          t,
+    ];
+    return Container(
+      padding: const EdgeInsets.only(left: 10, right: 4),
+      decoration: decoration,
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: _pickedTable?.id ?? '',
+          isDense: true,
+          style: style,
+          borderRadius: BorderRadius.circular(AppRadius.small),
+          icon: const Icon(Icons.arrow_drop_down,
+              color: AppColors.primaryDark),
+          items: [
+            DropdownMenuItem(value: '', child: Text(label(null))),
+            for (final t in options)
+              DropdownMenuItem(
+                  value: t.id, child: Text(label(t.tableNumber))),
+          ],
+          onChanged: (id) {
+            setState(() => _pickedTable =
+                options.where((t) => t.id == id).firstOrNull);
+            _sheetSetState?.call(() {});
+          },
+        ),
+      ),
+    );
+  }
+
   Widget _buildCartPanel({bool inSheet = false}) {
     return Consumer(builder: (context, ref, _) {
       final l10n = context.l10n;
@@ -5701,6 +5931,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       final allTicked = openBill != null &&
           openBill.items.isNotEmpty &&
           openBill.items.every((it) => it.kitchenStatus == 'delivered');
+      final tablePicker = _tablePicker(l10n, ref);
 
       return Container(
         color: AppColors.surface,
@@ -5725,15 +5956,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             // right edge of those inputs rather than floating past it. Left
             // out on an empty cart with no price list to pick — every control
             // in it would be hidden, leaving a blank band over the customer.
-            if (cart.isNotEmpty ||
+            if (inSheet ||
+                tablePicker != null ||
+                cart.isNotEmpty ||
                 (canFinalize &&
                     (ref.watch(priceListsProvider).valueOrNull?.isNotEmpty ??
                         false)))
             Padding(
-              padding: const EdgeInsets.fromLTRB(AppSpacing.space16,
-                  AppSpacing.space16, AppSpacing.space16, AppSpacing.space8),
+              padding: EdgeInsets.fromLTRB(
+                  // The back arrow sits a little into the gutter.
+                  inSheet ? AppSpacing.space8 : AppSpacing.space16,
+                  AppSpacing.space16,
+                  AppSpacing.space16,
+                  AppSpacing.space8),
               child: Row(
                 children: [
+                  // Phone sheet: a clear way back to the items.
+                  // Not an IconButton: the theme pads that to 48px, which
+                  // grows the header past the other 36px controls.
+                  if (inSheet) ...[
+                    Tooltip(
+                      message:
+                          MaterialLocalizations.of(context).backButtonTooltip,
+                      child: InkResponse(
+                        radius: 20,
+                        onTap: () => Navigator.pop(context),
+                        child: const SizedBox(
+                          width: 36,
+                          height: 36,
+                          child: Icon(Icons.arrow_back,
+                              size: 24, color: AppColors.textPrimary),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.space4),
+                  ],
                   // No "Order" title or cart icon — the item count leads the
                   // row. It sits in an Expanded that absorbs the free width,
                   // keeping the trailing icons at the row's edge. The 36px
@@ -5743,6 +6000,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (tablePicker != null) ...[
+                          Flexible(child: tablePicker),
+                          const SizedBox(width: 6),
+                        ],
                         // Item count — distinct LINES, not summed quantity, so
                         // a 1.5 kg line still reads as one item (matches the
                         // cart badge). Hidden on an empty cart: the
@@ -5803,6 +6064,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       tooltip: l10n.billingPreviewReceipt,
                       onPressed: _savingDraft ? null : _previewBill,
                     ),
+                  // What this held order sent the kitchen, printed or not,
+                  // with Reprint — every role, waiters included.
+                  if (widget.activeBillId != null &&
+                      !widget.activeBillId!.startsWith('LOCAL-') &&
+                      isRestaurantBusiness(ref.watch(businessTypeProvider))) ...[
+                    const SizedBox(width: 6),
+                    _HeaderIconAction(
+                      icon: Icons.soup_kitchen_outlined,
+                      color: AppColors.primary,
+                      tooltip: l10n.kotListTitle,
+                      onPressed: () =>
+                          showKotSheet(context, widget.activeBillId!),
+                    ),
+                  ],
                   // Clearing a cart / releasing a table is a cashier/owner
                   // action — hidden for servers, who only build orders.
                   //

@@ -12,8 +12,6 @@ import '../widgets/skeletons.dart';
 import '../widgets/shell_app_bar.dart';
 import '../widgets/floating_bar_physics.dart';
 import '../services/notification_service.dart';
-import '../services/printer_service.dart';
-import '../storage.dart';
 import 'kitchen_print_settings_screen.dart';
 
 /// Dishes the kitchen has marked ready that nobody has delivered yet — the red
@@ -101,36 +99,9 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
 
   void _onPing() => _load(silent: true);
 
-  /// Print a kitchen ticket for each newly-arrived order, when the setting is
-  /// on. Best-effort by design: the queue is what the kitchen actually works
-  /// from, so a printer that is switched off or out of range must never stop
-  /// orders appearing on screen.
-  ///
-  /// Sequential, not concurrent — two jobs sent at once collide on a Bluetooth
-  /// link, the same reason [PrinterService.printBills] pauses between receipts.
-  /// The first failure stops the run: if the printer is unreachable the rest
-  /// will fail too, and one warning is enough.
-  Future<void> _autoPrintNewOrders(List<Map<String, dynamic>> orders) async {
-    if (orders.isEmpty) return;
-    if (!await getKitchenAutoPrint()) return;
-
-    final dots = PaperSizes.thermalDots(await getKitchenPaperSize());
-    for (final order in orders) {
-      try {
-        await PrinterService.instance
-            .printKitchenTicket(order, paperDots: dots);
-      } catch (e) {
-        debugPrint('Kitchen auto-print failed: $e');
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Kitchen ticket did not print: '
-              '${sanitizeUiErrorMessage(e)}'),
-          backgroundColor: AppColors.error,
-        ));
-        return;
-      }
-    }
-  }
+  // No printing here: KOTs are issued by the server and printed by the device
+  // switched on as the KOT printer (services/kot_printer.dart), whatever tab
+  // it has open. This screen only shows the queue.
 
   Future<void> _playNewOrderChime() async {
     try {
@@ -152,18 +123,10 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
           orders.map((o) => '${o['id']}').where((id) => id.isNotEmpty).toSet();
       // Chime if any order id is new since the last load. Skip the very first
       // load so opening the screen with a backlog stays silent.
-      // The ids themselves, not just "was there one" — auto-print needs to know
-      // WHICH orders are new so it prints those and nothing else.
       final newIds = _primed ? ids.difference(_seenOrderIds) : const <String>{};
-      // Recorded before printing starts, so a reload that lands mid-print
-      // cannot queue the same ticket twice.
       _seenOrderIds = ids;
       _primed = true;
-      if (newIds.isNotEmpty) {
-        _playNewOrderChime();
-        unawaited(_autoPrintNewOrders(
-            orders.where((o) => newIds.contains('${o['id']}')).toList()));
-      }
+      if (newIds.isNotEmpty) _playNewOrderChime();
       setState(() {
         _orders = orders;
         _loading = false;
@@ -226,7 +189,10 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
     if (tableNumber != null) return l10n.kitchenTable('$tableNumber');
     final name = o['customer_name'];
     if (name != null && '$name'.isNotEmpty) return '$name';
-    return '${o['bill_number'] ?? ''}';
+    // A held order has no bill number yet — it goes by its Order no.
+    if (o['order_no'] != null) return l10n.openOrdersOrderNo('${o['order_no']}');
+    final billNo = '${o['bill_number'] ?? ''}';
+    return billNo.startsWith('DRAFT-') ? l10n.reportsParcel : billNo;
   }
 
   // "Mark as Completed" ticks every not-yet-ready dish in the order at once,

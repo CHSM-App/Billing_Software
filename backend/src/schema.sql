@@ -263,7 +263,9 @@ CREATE TABLE bills (
     -- Pay after print (migration 085): when an unpaid draft was printed for the
     -- table. NULL = not printed, or edited since.
     printed_at          DATETIME2        NULL,
-    supply_type         NVARCHAR(3)      NULL,     -- 'B2B' / 'B2C', NULL = not flagged (migration 086)
+    order_no            INT              NULL,     -- held order's daily Order no. (migration 095)
+    void_reason         NVARCHAR(200)    NULL,     -- why it was voided (migration 097)
+    supply_type        NVARCHAR(3)      NULL,     -- 'B2B' / 'B2C', NULL = not flagged (migration 086)
     price_list_id       UNIQUEIDENTIFIER NULL,     -- list the bill was priced with (migration 059); no FK
     client_bill_id      NVARCHAR(36)     NULL,     -- idempotency key from Flutter offline queue (UUID v4)
     created_at          DATETIME2        NOT NULL DEFAULT GETUTCDATE(),
@@ -330,6 +332,41 @@ CREATE TABLE bill_items (
 CREATE INDEX IX_bill_items_bill_id ON bill_items (bill_id);
 CREATE INDEX IX_bill_items_item_id ON bill_items (item_id) WHERE item_id IS NOT NULL;
 CREATE INDEX IX_bill_items_variant_id ON bill_items (variant_id) WHERE variant_id IS NOT NULL;
+
+-- Kitchen Order Tickets (migration 096): one row per round sent to the
+-- kitchen for a held order. "Already sent" = SUM(kot_items.quantity).
+CREATE TABLE kots (
+    id              UNIQUEIDENTIFIER NOT NULL CONSTRAINT DF_kots_id DEFAULT NEWID() PRIMARY KEY,
+    business_id     UNIQUEIDENTIFIER NOT NULL,
+    bill_id         UNIQUEIDENTIFIER NOT NULL,
+    kot_no          INT              NOT NULL,           -- daily per business; 0 = backfilled
+    business_date   DATE             NOT NULL,
+    kind            NVARCHAR(10)     NOT NULL,           -- new | addon | cancel
+    reason          NVARCHAR(200)    NULL,
+    created_by      UNIQUEIDENTIFIER NULL,               -- NULL = QR diner / online customer
+    created_at      DATETIME2        NOT NULL CONSTRAINT DF_kots_created DEFAULT GETUTCDATE(),
+    claimed_at      DATETIME2        NULL,
+    claimed_by      NVARCHAR(64)     NULL,
+    printed_at      DATETIME2        NULL,
+    failed_at       DATETIME2        NULL,
+    acknowledged_at DATETIME2        NULL,
+    reprinted_at    DATETIME2        NULL,
+    CONSTRAINT FK_kots_bill FOREIGN KEY (bill_id) REFERENCES bills (id) ON DELETE CASCADE
+);
+CREATE INDEX IX_kots_bill ON kots (bill_id);
+CREATE INDEX IX_kots_unprinted ON kots (business_id, created_at) WHERE printed_at IS NULL;
+CREATE INDEX IX_kots_number ON kots (business_id, business_date, kot_no);
+
+CREATE TABLE kot_items (
+    id          UNIQUEIDENTIFIER NOT NULL CONSTRAINT DF_kot_items_id DEFAULT NEWID() PRIMARY KEY,
+    kot_id      UNIQUEIDENTIFIER NOT NULL,
+    item_id     UNIQUEIDENTIFIER NULL,
+    variant_id  UNIQUEIDENTIFIER NULL,
+    item_name   NVARCHAR(200)    NOT NULL,
+    quantity    DECIMAL(10,2)    NOT NULL,                -- signed: − on a cancel
+    CONSTRAINT FK_kot_items_kot FOREIGN KEY (kot_id) REFERENCES kots (id) ON DELETE CASCADE
+);
+CREATE INDEX IX_kot_items_kot ON kot_items (kot_id);
 
 CREATE TABLE recurring_expenses (
     id           UNIQUEIDENTIFIER NOT NULL DEFAULT NEWID() PRIMARY KEY,

@@ -49,7 +49,7 @@ const orderLine = {
 /**
  * Wire the transaction queries for POST /:id/accept, in route order:
  *   SELECT online_orders (UPDLOCK) -> SELECT online_order_items
- *   -> SELECT bill count + prefix  -> INSERT bills -> INSERT bill_items (xN)
+ *   -> SELECT next order no.       -> INSERT bills -> INSERT bill_items (xN)
  *   -> UPDATE online_orders
  *
  * Returns the captured `.input()` values per request so a test can assert what
@@ -59,9 +59,9 @@ function wireAccept({ order = pendingOrder, lines = [orderLine] } = {}) {
   const txQuery = jest.fn()
     .mockResolvedValueOnce({ recordset: [order], rowsAffected: [1] })
     .mockResolvedValueOnce({ recordset: lines, rowsAffected: [1] })
-    .mockResolvedValueOnce({ recordset: [{ cnt: 4, bill_prefix: 'INV' }], rowsAffected: [1] })
+    .mockResolvedValueOnce({ recordset: [{ order_no: 3 }], rowsAffected: [1] })
     .mockResolvedValueOnce({
-      recordset: [{ id: BILL_ID, bill_number: 'INV-0005' }],
+      recordset: [{ id: BILL_ID, bill_number: 'DRAFT-3fa9c01b-2e4d', order_no: 3 }],
       rowsAffected: [1],
     })
     .mockResolvedValue({ recordset: [], rowsAffected: [1] });
@@ -152,9 +152,13 @@ describe('POST /api/online-orders/:id/accept', () => {
       .send({});
 
     expect(res.status).toBe(200);
-    expect(res.body.bill_number).toBe('INV-0005');
+    expect(res.body.bill_number).toBe('DRAFT-3fa9c01b-2e4d');
+    expect(res.body.order_no).toBe(3);
 
     const billInsert = inputsSeen.find((i) => i.bill_number !== undefined);
+    // A draft takes no bill number from the sequence — only an Order no.
+    expect(billInsert.bill_number).toMatch(/^DRAFT-/);
+    expect(billInsert.order_no).toBe(3);
     expect(billInsert.subtotal).toBe(200);
     expect(billInsert.charges_amount).toBe(30);
     // total = subtotal + charges. Nothing is taxed here; GST is applied when

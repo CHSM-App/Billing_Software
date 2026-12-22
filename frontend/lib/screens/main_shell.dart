@@ -5,7 +5,7 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../l10n/l10n_ext.dart';
-import '../api.dart' show setConnectivityNotifier;
+import '../api.dart' show setConnectivityNotifier, sanitizeUiErrorMessage;
 import '../providers.dart';
 import '../theme/app_theme.dart';
 import '../services/sync_service.dart';
@@ -13,6 +13,7 @@ import '../services/bill_settings.dart';
 import '../services/license_service.dart';
 import '../services/realtime_service.dart';
 import '../services/notification_service.dart';
+import '../services/kot_printer.dart';
 import '../widgets/nav_item.dart';
 import '../widgets/bottom_nav_bar.dart';
 import '../widgets/connectivity_bar.dart';
@@ -115,6 +116,11 @@ class _MainShellState extends ConsumerState<MainShell>
     // set by a prior logout, so realtime works on every session.
     RealtimeService.instance.start();
 
+    // This device's KOT printer, if it is switched on as one. Independent of
+    // which tab is open — see KotPrinter.
+    KotPrinter.instance.lastError.addListener(_onKotPrintError);
+    unawaited(KotPrinter.instance.refresh());
+
     // Wire the connectivity notifier into api.dart for THIS session. The cold-
     // start bootstrap wires it, but a fresh login (login screen → new shell) does
     // not — without this, api.dart's markOffline/markOnline are no-ops, so the
@@ -191,6 +197,10 @@ class _MainShellState extends ConsumerState<MainShell>
       case 'credit':
         ref.read(creditCustomersProvider.notifier).refreshSilently();
         break;
+      case 'kot':
+        // A KOT was issued (print it, if this is the KOT printer) or printed.
+        KotPrinter.instance.kick();
+        break;
       case 'staff':
         // An owner changed someone's role. Every device of this business hears
         // it; only the one whose own role moved is signed out.
@@ -217,7 +227,20 @@ class _MainShellState extends ConsumerState<MainShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _recheckDeviceAccess();
+      // Back from the background: print whatever piled up meanwhile.
+      unawaited(KotPrinter.instance.refresh());
     }
+  }
+
+  /// A KOT did not print on this device. Said once per failure, not on every
+  /// 15 s retry: [KotPrinter.lastError] only changes when the message does.
+  void _onKotPrintError() {
+    final err = KotPrinter.instance.lastError.value;
+    if (err == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(context.l10n.kotPrintFailed(sanitizeUiErrorMessage(err))),
+      backgroundColor: AppColors.error,
+    ));
   }
 
   /// Re-evaluate the device-access policy when the app resumes. Fetches the
@@ -357,6 +380,9 @@ class _MainShellState extends ConsumerState<MainShell>
     NotificationService.instance.lowStockTap.removeListener(_onLowStockTapped);
     NotificationService.instance.tableOrderTap
         .removeListener(_onTableOrderTapped);
+    // The shell goes on logout: a signed-out device prints nothing.
+    KotPrinter.instance.lastError.removeListener(_onKotPrintError);
+    KotPrinter.instance.stop();
     _railAnimController.dispose();
     HardwareKeyboard.instance.removeHandler(_onEscBack);
     super.dispose();
