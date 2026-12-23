@@ -27,6 +27,19 @@ final kitchenReadyCountProvider = StateProvider<int>((_) => 0);
 class KitchenScreen extends ConsumerStatefulWidget {
   const KitchenScreen({super.key});
 
+  /// What an order card is called: its table, else the customer's name, else
+  /// its Order no. — a held order has no bill number yet, only a 'DRAFT-…'
+  /// placeholder, which is never shown (an older draft reads "Parcel").
+  static String orderLabel(AppLocalizations l10n, Map<String, dynamic> o) {
+    final tableNumber = o['table_number'];
+    if (tableNumber != null) return l10n.kitchenTable('$tableNumber');
+    final name = o['customer_name'];
+    if (name != null && '$name'.isNotEmpty) return '$name';
+    if (o['order_no'] != null) return l10n.openOrdersOrderNo('${o['order_no']}');
+    final billNo = '${o['bill_number'] ?? ''}';
+    return billNo.startsWith('DRAFT-') ? l10n.reportsParcel : billNo;
+  }
+
   /// The status a tap moves [item] to for this user, or null when they cannot
   /// touch it. Mirrors the server's rules in routes/kitchen.js: the chef ticks
   /// pending <-> ready; everyone else marks a ready dish delivered (or undoes).
@@ -183,17 +196,8 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
     _load(silent: true);
   }
 
-  String _orderLabel(Map<String, dynamic> o) {
-    final l10n = context.l10n;
-    final tableNumber = o['table_number'];
-    if (tableNumber != null) return l10n.kitchenTable('$tableNumber');
-    final name = o['customer_name'];
-    if (name != null && '$name'.isNotEmpty) return '$name';
-    // A held order has no bill number yet — it goes by its Order no.
-    if (o['order_no'] != null) return l10n.openOrdersOrderNo('${o['order_no']}');
-    final billNo = '${o['bill_number'] ?? ''}';
-    return billNo.startsWith('DRAFT-') ? l10n.reportsParcel : billNo;
-  }
+  String _orderLabel(Map<String, dynamic> o) =>
+      KitchenScreen.orderLabel(context.l10n, o);
 
   // "Mark as Completed" ticks every not-yet-ready dish in the order at once,
   // so the whole card turns green (cooked). The order only moves to the

@@ -70,4 +70,14 @@ describe('GET /api/reports/gst-pack', () => {
     expect(mockRequest.inputs.from_date).toBe('2026-02-01');
     expect(mockRequest.inputs.to_date).toBe('2026-02-28');
   });
+
+  // A voided held order (never finalized) never got an invoice number, so it
+  // must not be reported as a cancelled invoice in Table 13.
+  test('cancelled invoices are only ones that were issued', async () => {
+    db();
+    await get('2026-12');
+    const voided = mockRequest.query.mock.calls.map((c) => String(c[0]))
+      .find((s) => /status = 'voided'/.test(s));
+    expect(voided).toMatch(/finalized_at IS NOT NULL/);
+  });
 });

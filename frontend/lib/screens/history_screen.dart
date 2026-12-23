@@ -37,6 +37,20 @@ String _billStatusLabel(AppLocalizations l10n, String status) {
   };
 }
 
+/// The badge: a held order voided before it was settled was never a bill, so
+/// it says so instead of "Voided".
+String _billBadgeLabel(AppLocalizations l10n, Bill bill) => bill.isCancelledOrder
+    ? l10n.historyStatusOrderCancelled
+    : _billStatusLabel(l10n, bill.status);
+
+/// What the bill is called: its number, or — for a held order that never got
+/// one — its Order no.
+String _billTitle(AppLocalizations l10n, Bill bill) => bill.hasBillNumber
+    ? bill.billNumber
+    : bill.orderNo != null
+        ? l10n.openOrdersOrderNo('${bill.orderNo}')
+        : l10n.historyCancelledOrder;
+
 StatusType _billStatusType(String status) => switch (status) {
       'finalized' => StatusType.success,
       'voided' => StatusType.error,
@@ -353,14 +367,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 Row(
                   children: [
                     Flexible(
-                      child: Text(bill.billNumber,
+                      child: Text(_billTitle(l10n, bill),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.titleMedium),
                     ),
                     const SizedBox(width: AppSpacing.space8),
                     StatusBadge(
-                      label: _billStatusLabel(l10n, bill.status),
+                      label: _billBadgeLabel(l10n, bill),
                       status: _billStatusType(bill.status),
                     ),
                   ],
@@ -472,7 +486,7 @@ class BillDetailDialog extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(l10n.historyVoidConfirmBody(bill.billNumber)),
+                  Text(l10n.historyVoidConfirmBody(_billTitle(l10n, bill))),
                   const SizedBox(height: 12),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     for (final p in presets)
@@ -524,7 +538,9 @@ class BillDetailDialog extends StatelessWidget {
         },
       ),
     );
-    typed.dispose();
+    // Not disposed: showDialog returns as the dialog STARTS closing, and its
+    // exit animation still builds this field — disposing here threw "used
+    // after being disposed". It holds nothing native; GC takes it.
     if (reason == null || !context.mounted) return;
     try {
       await voidBill(bill.id, reason: reason);
@@ -604,11 +620,11 @@ class BillDetailDialog extends StatelessWidget {
       title: Row(
         children: [
           Expanded(
-            child: Text(bill.billNumber,
+            child: Text(_billTitle(l10n, bill),
                 maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
           StatusBadge(
-            label: _billStatusLabel(l10n, bill.status),
+            label: _billBadgeLabel(l10n, bill),
             status: _billStatusType(bill.status),
           ),
         ],

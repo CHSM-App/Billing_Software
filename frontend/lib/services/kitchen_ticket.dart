@@ -16,7 +16,7 @@ import 'raster_lab.dart';
 /// DESIGN, and why it is not a receipt:
 ///   • No money. A cook prices nothing, and a ticket carrying totals invites
 ///     being handed to a customer as a bill.
-///   • The kind (new / add-on / cancel) is a black banner on top, and the
+///   • The kind (new / add-on / cancel) is a bold boxed heading on top, and the
 ///     destination (table) is the largest text — the ticket's whole job.
 ///   • Laid out like a bill: "Label: value" lines for the order details, one
 ///     ruled Item | Qty table for the dishes, a Total Items line under it.
@@ -37,7 +37,7 @@ class KitchenTicket {
   /// this round sent (negative on a cancel).
   ///
   /// Layout, top to bottom — what the cook needs first comes first:
-  ///   1. what kind of slip: a solid black banner (NEW ORDER / + ADD-ON /
+  ///   1. what kind of slip: a bold boxed heading (NEW ORDER / + ADD-ON /
   ///      CANCEL), readable from across the pass;
   ///   2. where it goes: TABLE 5 (or the customer, or PARCEL), the biggest text;
   ///   3. which order: Label: value lines — KOT No, Order, Time, Type, By;
@@ -174,7 +174,7 @@ class KitchenTicket {
               align: TextAlign.left, widthFraction: 1),
         ], size: _headerSize, bold: true));
       }
-      // A second black bar: a cancel is the one slip boxed top and bottom, so
+      // A second boxed heading: a cancel is the one slip boxed top and bottom, so
       // it cannot be taken for an order even when only half of it is seen.
       rows.add(ReceiptRow.banner('DO NOT PREPARE', size: _headerSize));
       return rows;

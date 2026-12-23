@@ -296,6 +296,27 @@ void main() {
           isNull);
     });
 
+    test('a held order voided before settling is a cancelled order', () {
+      final cancelled = Bill.fromJson({
+        ...billJson,
+        'bill_number': 'DRAFT-3fa9c01b-2e4d',
+        'order_no': 12,
+        'status': 'voided',
+      });
+      expect(cancelled.isCancelledOrder, isTrue);
+      expect(cancelled.hasBillNumber, isFalse);
+      expect(cancelled.orderNo, 12);
+
+      // Settled, then voided: a cancelled INVOICE, not a cancelled order.
+      final voidedBill = Bill.fromJson({
+        ...billJson,
+        'status': 'voided',
+        'finalized_at': '2024-01-15T10:05:00.000Z',
+      });
+      expect(voidedBill.isCancelledOrder, isFalse);
+      expect(voidedBill.hasBillNumber, isTrue);
+    });
+
     test('billDate is the finalize time; a held bill keeps its order time', () {
       // Held on the 7th, settled on the 12th: dated the 12th.
       final held = Bill.fromJson({

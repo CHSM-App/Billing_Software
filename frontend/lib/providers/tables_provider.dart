@@ -135,6 +135,9 @@ class TablesNotifier extends AsyncNotifier<List<TableModel>> {
         floorY: floorY ?? t.floorY,
         status: status ?? t.status,
         activeBillId: t.activeBillId,
+        // Dropped before: a moved (or grid-tidied) table then had no QR token
+        // until the next fetch, and Print QR said it had none.
+        qrToken: t.qrToken,
       );
     }).toList());
   }

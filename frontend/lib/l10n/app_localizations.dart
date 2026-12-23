@@ -602,6 +602,12 @@ abstract class AppLocalizations {
   /// **'Open bill'**
   String get openOrdersOpenBill;
 
+  /// No description provided for @openOrdersMovedToTable.
+  ///
+  /// In en, this message translates to:
+  /// **'Moved to Table {number}'**
+  String openOrdersMovedToTable(String number);
+
   /// No description provided for @customersTitle.
   ///
   /// In en, this message translates to:
@@ -2741,8 +2747,14 @@ abstract class AppLocalizations {
   /// No description provided for @billingOpenOrder.
   ///
   /// In en, this message translates to:
-  /// **'Open order'**
+  /// **'Take away'**
   String get billingOpenOrder;
+
+  /// No description provided for @billingAddItems.
+  ///
+  /// In en, this message translates to:
+  /// **'Add more items'**
+  String get billingAddItems;
 
   /// No description provided for @billingAlreadyPrinted.
   ///
@@ -5001,6 +5013,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Draft'**
   String get historyStatusDraft;
+
+  /// No description provided for @historyStatusOrderCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Order cancelled'**
+  String get historyStatusOrderCancelled;
+
+  /// No description provided for @historyCancelledOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled order'**
+  String get historyCancelledOrder;
 
   /// No description provided for @historyItemCount.
   ///

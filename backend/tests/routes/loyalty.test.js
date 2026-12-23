@@ -66,4 +66,46 @@ describe('customer profile update', () => {
     expect(res.status).toBe(200);
     expect(mockRequest.inputs).toMatchObject({ birthday: '1990-05-12', anniversary: null, notes: 'window seat' });
   });
+
+  const put = (body, id = C1) => request(app).put(`/api/customers/${id}`).set(owner()).send(body);
+
+  test("'' clears a date, and blank or null notes clear the notes", async () => {
+    expect((await put({ birthday: '', notes: '   ' })).status).toBe(200);
+    expect(mockRequest.inputs).toMatchObject({ birthday: null, notes: null });
+    mockRequest.reset();
+    expect((await put({ notes: null })).status).toBe(200);
+    expect(mockRequest.inputs.notes).toBeNull();
+  });
+
+  test('only the fields sent are written', async () => {
+    await put({ anniversary: '2000-11-02' });
+    const q = mockRequest.query.mock.calls[0][0];
+    expect(q).toMatch(/anniversary = @anniversary/);
+    expect(q).not.toMatch(/birthday =|notes =/);
+    // Scoped to the caller's business.
+    expect(q).toMatch(/business_id = @business_id/);
+  });
+
+  test('notes are trimmed and capped at 500 characters', async () => {
+    expect((await put({ notes: 'x'.repeat(501) })).status).toBe(400);
+    expect((await put({ notes: `  ${'x'.repeat(500)}  ` })).status).toBe(200);
+    expect(mockRequest.inputs.notes).toHaveLength(500);
+  });
+
+  test('a month out of range is refused', async () => {
+    expect((await put({ birthday: '1990-13-01' })).status).toBe(400);
+    expect(mockRequest.query).not.toHaveBeenCalled();
+  });
+
+  test('a non-uuid id or a customer of another shop is 404', async () => {
+    expect((await put({ notes: 'a' }, 'not-a-uuid')).status).toBe(404);
+    expect(mockRequest.query).not.toHaveBeenCalled();
+    mockRequest.rowsAffected = [0];
+    expect((await put({ notes: 'a' })).status).toBe(404);
+  });
+
+  test('a DB failure is a 500', async () => {
+    mockRequest.query.mockRejectedValueOnce(new Error('db down'));
+    expect((await put({ notes: 'a' })).status).toBe(500);
+  });
 });

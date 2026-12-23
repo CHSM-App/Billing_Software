@@ -3,6 +3,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
@@ -177,13 +178,37 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // Shakes the unpicked mode field each time settling is refused for it.
   late final AnimationController _payShake = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 400));
+  // Add-to-cart feedback: an item added just after a tap on the item list
+  // flies from that tap into the cart (the FAB, Menu View's Checkout, or the
+  // side panel — whichever carries [_cartTargetKey]), which then pops.
+  (Offset, DateTime)? _lastItemTap;
+  final _cartTargetKey = GlobalKey();
+  late final AnimationController _cartBump = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 220));
+  late final Animation<double> _cartBumpScale = TweenSequence([
+    TweenSequenceItem(
+        tween: Tween(begin: 1.0, end: 1.15)
+            .chain(CurveTween(curve: Curves.easeOut)),
+        weight: 40),
+    TweenSequenceItem(
+        tween: Tween(begin: 1.15, end: 1.0)
+            .chain(CurveTween(curve: Curves.easeIn)),
+        weight: 60),
+  ]).animate(_cartBump);
+  final List<(OverlayEntry, AnimationController)> _flights = [];
+  // Set while a held order fills the cart — that is not an "add".
+  bool _quietCart = false;
   // The loaded draft's order no — shown in the app bar.
   int? _orderNo;
   // Billing tab only: the free table a NEW order is parked on (null = open
   // order). An order opened from a table / Open Orders keeps its own.
   TableModel? _pickedTable;
-  String? get _tableId => widget.tableId ?? _pickedTable?.id;
-  String? get _tableNumber => widget.tableNumber ?? _pickedTable?.tableNumber;
+  // A saved order moved to another table from the picker (see _moveSavedOrder)
+  // — wins over the table the screen was opened with.
+  TableModel? _movedTable;
+  String? get _tableId => _movedTable?.id ?? widget.tableId ?? _pickedTable?.id;
+  String? get _tableNumber =>
+      _movedTable?.tableNumber ?? widget.tableNumber ?? _pickedTable?.tableNumber;
   // Pins the settle confirm box to the action row, so it stays right above
   // the buttons even while the closing keyboard moves the row.
   final _settleRowLink = LayerLink();
@@ -495,6 +520,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     HardwareKeyboard.instance.removeHandler(_globalKeyHandler);
     _searchAnimCtrl.dispose();
     _payShake.dispose();
+    _cartBump.dispose();
+    for (final (entry, ctrl) in _flights) {
+      entry.remove();
+      ctrl.dispose();
+    }
     _header.dispose();
     _searchFocus.dispose();
     _searchController.dispose();
@@ -623,7 +653,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               : null) ??
           Bill.fromJson(await getBill(widget.activeBillId!));
       final allItems = itemsAsync.value!;
+      _quietCart = true;
       ref.read(cartProvider.notifier).loadFromBill(bill, allItems);
+      _quietCart = false;
       // A held order's dishes are what the kitchen has been sent (every Hold
       // sends a KOT). A quotation was never sent anywhere.
       if (widget.quotation == null) {
@@ -1516,7 +1548,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               decoration: InputDecoration(
                 labelText: i == 0 ? l10n.billingPaymentMode : null,
                 isDense: true,
-                errorText: missing ? l10n.billingSelectPaymentMode : null,
+                // Red outline + shake only; no text line under the field.
+                error: missing ? const SizedBox.shrink() : null,
               ),
               items: [
                 // Blank: back to "not chosen" — settling then asks for one.
@@ -2135,7 +2168,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       if (confirmed != true || !mounted) return;
       // Capture the notifier before any pop disposes this screen's `ref`.
       final tablesNotifier = ref.read(tablesProvider.notifier);
-      final tableId = widget.tableId;
+      final tableId = _tableId;
       final billId = widget.activeBillId!;
       try {
         await voidBill(billId);
@@ -2560,7 +2593,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ),
       ),
     );
-    other.dispose();
+    // Not disposed: showDialog returns as the dialog STARTS closing, and its
+    // exit animation still builds this field — disposing here threw "used
+    // after being disposed". It holds nothing native; GC takes it.
     return reason;
   }
 
@@ -4043,9 +4078,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       if (!mounted) return;
       // A settled table is free again — optimistically empty it so the Tables
       // screen reflects that the instant we pop, before the reconcile fetch.
-      if (widget.tableId != null) {
+      final releasedTable = _tableId;
+      if (releasedTable != null) {
         ref.read(tablesProvider.notifier).applyTableReleased(
-              widget.tableId!,
+              releasedTable,
               billId: widget.activeBillId ?? bill.id,
             );
       }
@@ -4748,6 +4784,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // Editing a printed order un-prints it on the server too (printed_at is
     // cleared), so it may be printed for payment-later again.
     ref.listen(cartProvider, (_, __) => _billPrinted = false);
+    ref.listen(cartProvider, _onCartChanged);
     final businessName = ref.watch(businessNameProvider);
     final userName = ref.watch(userNameProvider);
     // The app bar's title flips to the order label once the cart has items.
@@ -5140,24 +5177,59 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               child: child,
             ),
           ),
-          child: Text.rich(
-            key: ValueKey(titleKey),
-            orderOpen
-                ? TextSpan(children: [
-                    TextSpan(text: orderLabel),
-                    if (orderNo != null)
-                      TextSpan(
-                        text: ' · $orderNo',
-                        style: const TextStyle(
-                            color: AppColors.error,
-                            fontWeight: FontWeight.w700),
+          child: orderOpen
+              // The order in a capsule, so what is being billed stands out:
+              // "🍽 Table 5 · Order #12", the number in red.
+              ? Container(
+                  key: ValueKey(titleKey),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  decoration: ShapeDecoration(
+                    color: AppColors.primaryLight,
+                    shape: StadiumBorder(
+                        side: BorderSide(
+                            color: AppColors.primary.withValues(alpha: 0.3))),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                          tableNumber != null
+                              ? Icons.table_restaurant_outlined
+                              : Icons.takeout_dining_outlined,
+                          size: 18,
+                          color: AppColors.primaryDark),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text.rich(
+                          TextSpan(children: [
+                            TextSpan(text: orderLabel),
+                            if (orderNo != null)
+                              TextSpan(
+                                text: ' · $orderNo',
+                                style: const TextStyle(
+                                    color: AppColors.error,
+                                    fontWeight: FontWeight.w800),
+                              ),
+                          ]),
+                          style: AppFont.style(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primaryDark),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                  ])
-                : TextSpan(text: businessName),
-            style: titleStyle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+                    ],
+                  ),
+                )
+              : Text(
+                  businessName,
+                  key: ValueKey(titleKey),
+                  style: titleStyle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
         ),
       );
     return ShellAppBar(
@@ -5425,7 +5497,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   ),
                   const SizedBox(width: AppSpacing.space8),
                   Expanded(
-                    child: FloatingActionButton.extended(
+                    child: ScaleTransition(
+                      key: _cartTargetKey,
+                      scale: _cartBumpScale,
+                      child: FloatingActionButton.extended(
                       heroTag: 'cartFab',
                       onPressed: _openCartSheet,
                       backgroundColor: AppColors.primary,
@@ -5439,6 +5514,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         style: AppFont.style(
                             fontWeight: FontWeight.w600, fontSize: 14),
                       ),
+                    ),
                     ),
                   ),
                 ],
@@ -5516,14 +5592,110 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // Items panel
   // ---------------------------------------------------------------------------
 
-  Widget _buildItemsPanel() {
-    // Menu View has its own search row, so the app bar stays put over it.
-    if (_menuLayout) return _MenuViewPanel(host: this);
-    // The list's scrolls carry and settle the app bar's fold.
-    return NotificationListener<ScrollNotification>(
-      onNotification: _header.onScroll,
-      child: _buildItemList(),
+  Widget _buildItemsPanel() => Listener(
+        // Where an add came from: see _onCartChanged.
+        onPointerDown: (e) => _lastItemTap = (e.position, DateTime.now()),
+        // Menu View has its own search row, so the app bar stays put over it.
+        child: _menuLayout
+            ? _MenuViewPanel(host: this)
+            // The list's scrolls carry and settle the app bar's fold.
+            : NotificationListener<ScrollNotification>(
+                onNotification: _header.onScroll,
+                child: _buildItemList(),
+              ),
+      );
+
+  static double _cartQty(List<CartEntry> c) =>
+      c.fold(0.0, (s, e) => s + e.quantity);
+
+  /// Every add path (tap, swipe, stepper, size picker, quick add, scan) ends
+  /// in the cart, so the feedback hangs off the cart itself, not each path.
+  void _onCartChanged(List<CartEntry>? prev, List<CartEntry> next) {
+    // Phones only: on Windows and wide screens the bill sits beside the
+    // items, where the new line is already in plain sight.
+    if (defaultTargetPlatform == TargetPlatform.windows ||
+        MediaQuery.sizeOf(context).width >= 720) {
+      return;
+    }
+    if (_quietCart || _cartQty(next) <= _cartQty(prev ?? const []) + 1e-9) {
+      return;
+    }
+    final tap = _lastItemTap;
+    _lastItemTap = null; // one flight per tap
+    final from = tap != null &&
+            DateTime.now().difference(tap.$2) < const Duration(milliseconds: 700)
+        ? tap.$1
+        : null;
+    // After the frame: the first add is what makes the cart button appear.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _flyToCart(from);
+    });
+  }
+
+  /// The added item "drops" into the cart: a dot is tossed from [from] (the
+  /// tap) to the cart, which pops as it lands. Quick on purpose — 380 ms. No
+  /// tap to fly from (a scan, the quick-add box) or reduced motion: just the
+  /// pop.
+  void _flyToCart(Offset? from) {
+    final box = _cartTargetKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached) return;
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    final overlayBox = overlay?.context.findRenderObject() as RenderBox?;
+    if (from == null ||
+        overlay == null ||
+        overlayBox == null ||
+        MediaQuery.disableAnimationsOf(context)) {
+      _cartBump.forward(from: 0);
+      return;
+    }
+    final start = overlayBox.globalToLocal(from);
+    // The middle of a button; near the top of the side panel.
+    final end = overlayBox.globalToLocal(box.localToGlobal(
+        Offset(box.size.width / 2, math.min(box.size.height / 2, 28))));
+    // An arc: the control point sits above both ends, so the dot is tossed up
+    // and drops in.
+    final control =
+        Offset((start.dx + end.dx) / 2, math.min(start.dy, end.dy) - 80);
+    final ctrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 380));
+    final t = CurvedAnimation(parent: ctrl, curve: Curves.easeInCubic);
+    final entry = OverlayEntry(
+      builder: (_) => AnimatedBuilder(
+        animation: t,
+        builder: (_, __) {
+          final v = t.value;
+          final p = Offset.lerp(Offset.lerp(start, control, v)!,
+              Offset.lerp(control, end, v)!, v)!;
+          final size = 26 * (1 - 0.55 * v);
+          return Positioned(
+            left: p.dx - size / 2,
+            top: p.dy - size / 2,
+            child: IgnorePointer(
+              child: Container(
+                width: size,
+                height: size,
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
+                  shape: BoxShape.circle,
+                  boxShadow: AppShadow.small,
+                ),
+                child: Icon(Icons.add, size: size * 0.65, color: Colors.white),
+              ),
+            ),
+          );
+        },
+      ),
     );
+    final flight = (entry, ctrl);
+    _flights.add(flight);
+    overlay.insert(entry);
+    // Not reached if the screen closes mid-flight: dispose() cleans up then.
+    ctrl.forward().whenComplete(() {
+      entry.remove();
+      ctrl.dispose();
+      _flights.remove(flight);
+      if (mounted) _cartBump.forward(from: 0);
+    });
   }
 
   /// "Retry" on the offline item list.
@@ -5835,33 +6007,117 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ];
   }
 
+  /// A saved order changes table at once — only the table is sent, so unsaved
+  /// cart edits stay in the cart for the usual save.
+  Future<void> _moveSavedOrder(TableModel t) async {
+    final l10n = context.l10n;
+    try {
+      await moveBillToTable(widget.activeBillId!, t.id);
+      if (!mounted) return;
+      setState(() => _movedTable = t);
+      _sheetSetState?.call(() {});
+      ref.read(tablesProvider.notifier).refreshSilently();
+      ref.read(openDraftsProvider.notifier).refreshSilently();
+      _showSnack(l10n.openOrdersMovedToTable(t.tableNumber));
+    } catch (e) {
+      if (mounted) {
+        _showSnack(e is ApiException ? e.message : l10n.billingSaveFailed,
+            isError: true);
+      }
+    }
+  }
+
   /// Restaurant with tables: which table the order is on. A new order (the
-  /// Billing tab) starts as an open order and may be parked on any free table;
-  /// one opened from a table or Open Orders shows its own, read-only — there
-  /// is no moving a saved order between tables.
-  Widget? _tablePicker(AppLocalizations l10n, WidgetRef ref) {
+  /// Billing tab) starts as an open order and may be parked on any free table.
+  /// A saved one (opened from a table or Open Orders) can move to a free
+  /// table — see [_moveSavedOrder]; an offline draft or a fresh order opened
+  /// at a table shows its table read-only.
+  ///
+  /// [plain]: the phone sheet's title ("Take away ▾"), not the side panel's
+  /// chip.
+  Widget? _tablePicker(AppLocalizations l10n, WidgetRef ref,
+      {bool plain = false}) {
     if (ref.watch(businessTypeProvider) != 'restaurant_with_tables') {
       return null;
     }
-    final style = Theme.of(context).textTheme.bodySmall?.copyWith(
-        color: AppColors.primaryDark, fontWeight: FontWeight.w600);
+    final style = plain
+        ? AppFont.style(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary)
+        : Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: AppColors.primaryDark, fontWeight: FontWeight.w600);
     final decoration = BoxDecoration(
       color: AppColors.primaryLight,
       borderRadius: BorderRadius.circular(AppRadius.large),
     );
+    // The chip around it, or — as a title — only as wide as its text (up to
+    // the room there is), so the ▾ sits right after "Take away".
+    Widget box(Widget child, {bool dropdown = true}) => plain
+        ? dropdown
+            ? LayoutBuilder(
+                builder: (_, c) => ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: c.maxWidth),
+                    child: IntrinsicWidth(child: child)))
+            : child
+        : Container(
+            padding: dropdown
+                ? const EdgeInsets.only(left: 10, right: 4)
+                : const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: decoration,
+            child: child,
+          );
     final tableNumber = _tableNumber;
     String label(String? n) =>
         n == null ? l10n.billingOpenOrder : l10n.billingTableNumber(n);
-    if (widget.tableId != null || widget.activeBillId != null) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: decoration,
-        child: Text(label(tableNumber),
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
-      );
+    final savedBillId = widget.activeBillId;
+    final movable = savedBillId != null &&
+        !savedBillId.startsWith('LOCAL-') &&
+        ref.watch(connectivityProvider);
+    if (!movable && (widget.tableId != null || savedBillId != null)) {
+      return box(
+          Text(label(tableNumber),
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+          dropdown: false);
     }
     final tables = ref.watch(tablesProvider).valueOrNull ?? const [];
     if (tables.isEmpty) return null;
+    if (movable) {
+      // Its own table (or "Open order"), then the free ones to move to. No
+      // way back to "Open order" once seated.
+      final current = _tableId;
+      final free = [
+        for (final t in tables)
+          if (t.activeBillId == null && t.status != 'occupied' && t.id != current)
+            t,
+      ];
+      return box(DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            value: current ?? '',
+            isDense: true,
+            // Shrinks (and ellipsizes) in a crowded header instead of
+            // overflowing it.
+            isExpanded: true,
+            style: style,
+            borderRadius: BorderRadius.circular(AppRadius.small),
+            icon: const Icon(Icons.arrow_drop_down,
+                color: AppColors.primaryDark),
+            items: [
+              DropdownMenuItem(
+                  value: current ?? '', child: Text(label(tableNumber),
+                        maxLines: 1, overflow: TextOverflow.ellipsis)),
+              for (final t in free)
+                DropdownMenuItem(
+                    value: t.id, child: Text(label(t.tableNumber),
+                        maxLines: 1, overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: (id) {
+              final t = free.where((t) => t.id == id).firstOrNull;
+              if (t != null) _moveSavedOrder(t);
+            },
+          ),
+        ));
+    }
     // Free tables, plus the picked one even if another device has just
     // taken it — the dropdown's value must stay among its items.
     final options = [
@@ -5870,22 +6126,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             t.id == _pickedTable?.id)
           t,
     ];
-    return Container(
-      padding: const EdgeInsets.only(left: 10, right: 4),
-      decoration: decoration,
-      child: DropdownButtonHideUnderline(
+    return box(DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: _pickedTable?.id ?? '',
           isDense: true,
+          // Shrinks (and ellipsizes) in a crowded header instead of
+          // overflowing it.
+          isExpanded: true,
           style: style,
           borderRadius: BorderRadius.circular(AppRadius.small),
           icon: const Icon(Icons.arrow_drop_down,
               color: AppColors.primaryDark),
           items: [
-            DropdownMenuItem(value: '', child: Text(label(null))),
+            DropdownMenuItem(value: '', child: Text(label(null),
+                        maxLines: 1, overflow: TextOverflow.ellipsis)),
             for (final t in options)
               DropdownMenuItem(
-                  value: t.id, child: Text(label(t.tableNumber))),
+                  value: t.id, child: Text(label(t.tableNumber),
+                        maxLines: 1, overflow: TextOverflow.ellipsis)),
           ],
           onChanged: (id) {
             setState(() => _pickedTable =
@@ -5893,8 +6151,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             _sheetSetState?.call(() {});
           },
         ),
-      ),
-    );
+      ));
   }
 
   Widget _buildCartPanel({bool inSheet = false}) {
@@ -5931,7 +6188,65 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       final allTicked = openBill != null &&
           openBill.items.isNotEmpty &&
           openBill.items.every((it) => it.kitchenStatus == 'delivered');
-      final tablePicker = _tablePicker(l10n, ref);
+      final tablePicker = _tablePicker(l10n, ref, plain: inSheet);
+      // The sheet title's second line: "Order #12 · 9 items".
+      final sheetSubtitle = [
+        if (_orderNo != null) l10n.openOrdersOrderNo('$_orderNo'),
+        if (cart.isNotEmpty) l10n.billingOrderItemCount(cart.length),
+      ].join(' · ');
+      // Retail: every line of this open order was ticked off on the Open
+      // Orders page — same green tick.
+      final allTickedMark = Tooltip(
+        message: l10n.billingAllItemsTicked,
+        child: Container(
+          width: 20,
+          height: 20,
+          decoration: const BoxDecoration(
+              color: AppColors.success, shape: BoxShape.circle),
+          child: const Icon(Icons.check, size: 14, color: Colors.white),
+        ),
+      );
+      // The order-level actions, at the right of either header.
+      final actions = <Widget>[
+        // Price list picker — owner/cashier only, like a line price edit
+        // (the server ignores a waiter's price_override).
+        if (canFinalize) const _PriceListChip(),
+        // Preview lives up here with the other order-level actions because
+        // it is the one control that touches no money — it must not sit in
+        // the footer row where everything settles.
+        if (cart.isNotEmpty)
+          _HeaderIconAction(
+            icon: Icons.visibility_outlined,
+            color: AppColors.primary,
+            tooltip: l10n.billingPreviewReceipt,
+            onPressed: _savingDraft ? null : _previewBill,
+          ),
+        // What this held order sent the kitchen, printed or not, with
+        // Reprint — every role, waiters included.
+        if (widget.activeBillId != null &&
+            !widget.activeBillId!.startsWith('LOCAL-') &&
+            isRestaurantBusiness(ref.watch(businessTypeProvider))) ...[
+          const SizedBox(width: 6),
+          _HeaderIconAction(
+            icon: Icons.soup_kitchen_outlined,
+            color: AppColors.primary,
+            tooltip: l10n.kotListTitle,
+            onPressed: () => showKotSheet(context, widget.activeBillId!),
+          ),
+        ],
+        // Clearing a cart / releasing a table is a cashier/owner action —
+        // hidden for servers, who only build orders. A red bin, no word: the
+        // tooltip and the confirm dialog carry the meaning.
+        if (cart.isNotEmpty && canFinalize) ...[
+          const SizedBox(width: 6),
+          _HeaderIconAction(
+            icon: Icons.delete_outline,
+            color: AppColors.error,
+            tooltip: l10n.commonClear,
+            onPressed: () => _clearCart(inSheet: inSheet),
+          ),
+        ],
+      ];
 
       return Container(
         color: AppColors.surface,
@@ -5939,58 +6254,109 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           inSheet: inSheet,
           empty: cart.isEmpty,
           header: [
-            if (inSheet)
+            if (inSheet) ...[
               Center(
                 child: Container(
                   width: 36,
                   height: 4,
-                  margin: const EdgeInsets.only(top: 10, bottom: 4),
+                  margin: const EdgeInsets.only(top: 8, bottom: 6),
                   decoration: BoxDecoration(
                     color: AppColors.border,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),
-            // Header. Same 16px gutter as the payment mode, customer and
-            // discount fields below, so the trailing icons line up with the
-            // right edge of those inputs rather than floating past it. Left
-            // out on an empty cart with no price list to pick — every control
-            // in it would be hidden, leaving a blank band over the customer.
-            if (inSheet ||
-                tablePicker != null ||
+              // Phone sheet: an order bar. ⌄ closes the sheet; the title says
+              // what the order is (tap it to seat the order at a table); the
+              // line under it gives its number and size; the order-level
+              // actions sit on the right.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.space12, 0, AppSpacing.space16, 0),
+                child: Row(
+                  children: [
+                    Tooltip(
+                      message:
+                          MaterialLocalizations.of(context).closeButtonTooltip,
+                      child: Material(
+                        color: AppColors.surfaceVariant,
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => Navigator.pop(context),
+                          child: const SizedBox(
+                            width: 40,
+                            height: 40,
+                            child: Icon(Icons.keyboard_arrow_down_rounded,
+                                size: 28, color: AppColors.textPrimary),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.space12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          tablePicker ??
+                              Text(
+                                _tableNumber != null
+                                    ? l10n.billingTableNumber(_tableNumber!)
+                                    : l10n.billingOpenOrder,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppFont.style(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary),
+                              ),
+                          if (sheetSubtitle.isNotEmpty)
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    sheetSubtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                            color: AppColors.textSecondary),
+                                  ),
+                                ),
+                                if (allTicked) ...[
+                                  const SizedBox(width: 6),
+                                  allTickedMark,
+                                ],
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
+                    ...actions,
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.space8),
+            ]
+            // Side panel header. Same 16px gutter as the payment mode,
+            // customer and discount fields below, so the trailing icons line
+            // up with the right edge of those inputs rather than floating past
+            // it. Left out on an empty cart with no price list to pick —
+            // every control in it would be hidden, leaving a blank band over
+            // the customer.
+            else if (tablePicker != null ||
                 cart.isNotEmpty ||
                 (canFinalize &&
                     (ref.watch(priceListsProvider).valueOrNull?.isNotEmpty ??
                         false)))
             Padding(
-              padding: EdgeInsets.fromLTRB(
-                  // The back arrow sits a little into the gutter.
-                  inSheet ? AppSpacing.space8 : AppSpacing.space16,
-                  AppSpacing.space16,
-                  AppSpacing.space16,
-                  AppSpacing.space8),
+              padding: const EdgeInsets.fromLTRB(AppSpacing.space16,
+                  AppSpacing.space16, AppSpacing.space16, AppSpacing.space8),
               child: Row(
                 children: [
-                  // Phone sheet: a clear way back to the items.
-                  // Not an IconButton: the theme pads that to 48px, which
-                  // grows the header past the other 36px controls.
-                  if (inSheet) ...[
-                    Tooltip(
-                      message:
-                          MaterialLocalizations.of(context).backButtonTooltip,
-                      child: InkResponse(
-                        radius: 20,
-                        onTap: () => Navigator.pop(context),
-                        child: const SizedBox(
-                          width: 36,
-                          height: 36,
-                          child: Icon(Icons.arrow_back,
-                              size: 24, color: AppColors.textPrimary),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.space4),
-                  ],
                   // No "Order" title or cart icon — the item count leads the
                   // row. It sits in an Expanded that absorbs the free width,
                   // keeping the trailing icons at the row's edge. The 36px
@@ -6010,94 +6376,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         // placeholder below already says so.
                         if (cart.isNotEmpty) ...[
                           Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryLight,
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.large),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryLight,
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.large),
+                              ),
+                              child: Text(
+                                l10n.billingOrderItemCount(cart.length),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(
+                                      color: AppColors.primaryDark,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                              ),
                             ),
-                            child: Text(
-                              l10n.billingOrderItemCount(cart.length),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
-                                    color: AppColors.primaryDark,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                            ),
-                          ),
                           // Retail: every line of this open order was ticked
                           // off on the Open Orders page — same green tick.
                           if (allTicked) ...[
                             const SizedBox(width: 6),
-                            Tooltip(
-                              message: l10n.billingAllItemsTicked,
-                              child: Container(
-                                width: 20,
-                                height: 20,
-                                decoration: const BoxDecoration(
-                                    color: AppColors.success,
-                                    shape: BoxShape.circle),
-                                child: const Icon(Icons.check,
-                                    size: 14, color: Colors.white),
-                              ),
-                            ),
+                            allTickedMark,
                           ],
                         ],
                       ],
                     ),
                   ),
-                  // Price list picker — owner/cashier only, like a line price
-                  // edit (the server ignores a waiter's price_override).
-                  if (canFinalize) const _PriceListChip(),
-                  // Preview lives up here with the other order-level actions
-                  // because it is the one control that touches no money — it
-                  // must not sit in the footer row where everything settles.
-                  if (cart.isNotEmpty)
-                    _HeaderIconAction(
-                      icon: Icons.visibility_outlined,
-                      color: AppColors.primary,
-                      tooltip: l10n.billingPreviewReceipt,
-                      onPressed: _savingDraft ? null : _previewBill,
-                    ),
-                  // What this held order sent the kitchen, printed or not,
-                  // with Reprint — every role, waiters included.
-                  if (widget.activeBillId != null &&
-                      !widget.activeBillId!.startsWith('LOCAL-') &&
-                      isRestaurantBusiness(ref.watch(businessTypeProvider))) ...[
-                    const SizedBox(width: 6),
-                    _HeaderIconAction(
-                      icon: Icons.soup_kitchen_outlined,
-                      color: AppColors.primary,
-                      tooltip: l10n.kotListTitle,
-                      onPressed: () =>
-                          showKotSheet(context, widget.activeBillId!),
-                    ),
-                  ],
-                  // Clearing a cart / releasing a table is a cashier/owner
-                  // action — hidden for servers, who only build orders.
-                  //
-                  // The word is dropped: a red bin next to a blue eye reads
-                  // faster than a labelled button, and the label was the only
-                  // thing making this header row crowd on a narrow phone. The
-                  // tooltip and the confirm dialog carry the meaning.
-                  if (cart.isNotEmpty && canFinalize) ...[
-                    const SizedBox(width: 6),
-                    _HeaderIconAction(
-                      icon: Icons.delete_outline,
-                      color: AppColors.error,
-                      tooltip: l10n.commonClear,
-                      onPressed: () => _clearCart(inSheet: inSheet),
-                    ),
-                  ],
+                  ...actions,
                 ],
               ),
             ),
-
           ],
           // Customer first: who the bill is for, then what they ordered,
           // then the money. The handshake on the name opens their bills.

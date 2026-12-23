@@ -252,9 +252,14 @@ class _MenuViewPanelState extends ConsumerState<_MenuViewPanel> {
               ],
             ),
           ),
-          FilledButton(
-            onPressed: count == 0 ? null : _host._openCartSheet,
-            child: Text(l10n.menuViewCheckout),
+          // Where an added item lands (see _HomeScreenState._flyToCart).
+          ScaleTransition(
+            key: _host._cartTargetKey,
+            scale: _host._cartBumpScale,
+            child: FilledButton(
+              onPressed: count == 0 ? null : _host._openCartSheet,
+              child: Text(l10n.menuViewCheckout),
+            ),
           ),
         ]),
       ),

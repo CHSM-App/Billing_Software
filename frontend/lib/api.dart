@@ -9,7 +9,7 @@ import 'models/models.dart' show ChargeSuggestion;
 import 'providers/connectivity_provider.dart';
 
 const String baseUrl = 'https://vittam.vengurlatech.com/api';
-// const String baseUrl = 'https://excited-different-spears-tumor.trycloudflare.com/api';
+// const String baseUrl = 'http://192.168.1.2:5000/api';
 
 const String _genericApiErrorMessage = 'Something went wrong';
 
@@ -940,9 +940,8 @@ Future<void> syncBusinessPrefs(Map<String, dynamic> data) async {
   if (data['kitchen_paper_size'] is String) {
     await saveKitchenPaperSize(data['kitchen_paper_size']);
   }
-  if (data['kitchen_auto_print'] is bool) {
-    await saveKitchenAutoPrint(data['kitchen_auto_print']);
-  }
+  // kitchen_auto_print is ignored: which device prints KOTs is that device's
+  // own switch (getKotPrinterDevice), never a shop-wide value.
 }
 
 /// Bring this device's cached logo in line with the server's [url] and
@@ -974,6 +973,50 @@ Future<List<dynamic>> getKitchenOrders() async {
   // it reported as 'ready' — see routes/kitchen.js).
   return _parse(await _authGet(
       Uri.parse('$baseUrl/kitchen/orders?statuses=delivered')));
+}
+
+// KOTs (routes/kitchen.js) — issued by the server, printed by the one device
+// switched on as the KOT printer (services/kot_printer.dart).
+
+List<Map<String, dynamic>> _kotList(dynamic body) =>
+    List<Map<String, dynamic>>.from(body as List);
+
+/// The KOT printer's queue: unprinted slips, oldest first.
+Future<List<Map<String, dynamic>>> getUnprintedKots() async => _kotList(
+    _parse(await _authGet(Uri.parse('$baseUrl/kitchen/kots?status=unprinted'))));
+
+/// One held order's KOTs, printed or not.
+Future<List<Map<String, dynamic>>> getBillKots(String billId) async =>
+    _kotList(_parse(await _authGet(Uri.parse('$baseUrl/kitchen/kots')
+        .replace(queryParameters: {'bill_id': billId}))));
+
+/// Claim [id] for printing on [deviceId]. False when another device has it
+/// or it is already printed (409) — not an error.
+Future<bool> claimKot(String id, String deviceId) async {
+  try {
+    _parse(await _authPost(Uri.parse('$baseUrl/kitchen/kots/$id/claim'),
+        body: jsonEncode({'device_id': deviceId})));
+    return true;
+  } on ApiException catch (e) {
+    if (e.statusCode == 409) return false;
+    rethrow;
+  }
+}
+
+Future<void> markKotPrinted(String id, String deviceId) async {
+  _parse(await _authPost(Uri.parse('$baseUrl/kitchen/kots/$id/printed'),
+      body: jsonEncode({'device_id': deviceId})));
+}
+
+/// Printing failed: release the claim so the next run retries it.
+Future<void> markKotFailed(String id, String deviceId) async {
+  _parse(await _authPost(Uri.parse('$baseUrl/kitchen/kots/$id/failed'),
+      body: jsonEncode({'device_id': deviceId})));
+}
+
+/// Put a KOT back in the KOT printer's queue.
+Future<void> reprintKot(String id) async {
+  _parse(await _authPost(Uri.parse('$baseUrl/kitchen/kots/$id/reprint')));
 }
 
 /// Mark a single dish 'ready' or back to 'pending'.
@@ -1221,6 +1264,13 @@ Future<Map<String, dynamic>> markBillPrinted(String id) async {
   return _parse(await _authPut(Uri.parse('$baseUrl/bills/$id/mark-printed')));
 }
 
+/// Seats an open order at a free table, or moves it to another one. 409 when
+/// the table already has an open order.
+Future<Map<String, dynamic>> moveBillToTable(String id, String tableId) async {
+  return _parse(await _authPut(Uri.parse('$baseUrl/bills/$id/table'),
+      body: jsonEncode({'table_id': tableId})));
+}
+
 Future<Map<String, dynamic>> addItemsToBill(String id, List<Map<String, dynamic>> items) async {
   return _parse(await _authPut(Uri.parse('$baseUrl/bills/$id/add-items'), body: jsonEncode({'items': items})));
 }
@@ -1241,6 +1291,10 @@ Future<Map<String, dynamic>> updateBillItems(
   /// The bill's price list id, or null for default prices. Left out (the
   /// default) the draft keeps whatever list it already has.
   Object? priceListId = _keepPriceList,
+  /// A Hold: the kitchen gets a KOT for what changed. Settling leaves it off.
+  bool sendKot = false,
+  /// Why lines the kitchen already had were taken off — on the cancel KOT.
+  String? cancelReason,
 }) async {
   return _parse(await _authPut(
     Uri.parse('$baseUrl/bills/$id/update-items'),
@@ -1250,7 +1304,12 @@ Future<Map<String, dynamic>> updateBillItems(
       if (customerPhone != null) 'customer_phone': customerPhone,
       if (customerAddress != null) 'customer_address': customerAddress,
       if (customerGstin != null) 'customer_gstin': customerGstin,
+      if (customerBirthday != null) 'customer_birthday': customerBirthday,
+      if (customerAnniversary != null)
+        'customer_anniversary': customerAnniversary,
       if (discountAmount != null) 'discount_amount': discountAmount,
+      if (sendKot) 'send_kot': true,
+      if (cancelReason != null) 'cancel_reason': cancelReason,
       if (additionalCharges != null) 'additional_charges': additionalCharges,
       if (!identical(priceListId, _keepPriceList)) 'price_list_id': priceListId,
     }),
@@ -1259,8 +1318,13 @@ Future<Map<String, dynamic>> updateBillItems(
 
 const _keepPriceList = Object();
 
-Future<void> voidBill(String id) async {
-  _parse(await _authDelete(Uri.parse('$baseUrl/bills/$id')));
+/// [reason] (History's void dialog) rides as a query param — DELETE has no
+/// body. The server stores it and prints it on the cancel KOT.
+Future<void> voidBill(String id, {String? reason}) async {
+  final uri = Uri.parse('$baseUrl/bills/$id').replace(
+      queryParameters:
+          reason == null || reason.isEmpty ? null : {'reason': reason});
+  _parse(await _authDelete(uri));
 }
 
 // Sales returns (credit notes) on a settled bill.

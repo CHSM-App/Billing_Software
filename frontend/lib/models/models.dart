@@ -864,6 +864,10 @@ class Bill {
   /// print). Until then it is known by [orderNo].
   bool get hasBillNumber => !billNumber.startsWith('DRAFT-');
 
+  /// A held order voided before it was ever settled — never an invoice. A
+  /// settled bill keeps its finalized_at when voided, so it is not this.
+  bool get isCancelledOrder => status == 'voided' && finalizedAt == null;
+
   /// What a [Quotation] stores: the billing page's cart as a bill, in exactly
   /// the keys [Bill.fromJson] reads back, so a saved quote reopens into the
   /// cart and prints as it was built.

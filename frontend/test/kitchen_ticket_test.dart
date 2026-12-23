@@ -90,14 +90,15 @@ void main() {
       expect(dish.bold, isTrue);
     });
 
-    test('the kind is a black banner on top: NEW ORDER / + ADD-ON / CANCEL', () {
+    test('the kind is a bold boxed heading on top: NEW ORDER / + ADD-ON / CANCEL', () {
       for (final (kind, label) in [
         ('new', 'NEW ORDER'),
         ('addon', '+ ADD-ON'),
         ('cancel', 'CANCEL'),
       ]) {
         final first = KitchenTicket.build({..._order(), 'kind': kind}).first;
-        expect(first.inverted, isTrue, reason: kind);
+        expect(first.boxed, isTrue, reason: kind);
+        expect(first.bold, isTrue, reason: kind);
         expect(first.cells.single.text, label);
       }
     });

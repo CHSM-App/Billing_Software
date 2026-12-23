@@ -1,0 +1,238 @@
+diff --git a/frontend/lib/screens/home_screen.dart b/frontend/lib/screens/home_screen.dart
+index 0610d3da62..dd9a245144 100644
+--- a/frontend/lib/screens/home_screen.dart
++++ b/frontend/lib/screens/home_screen.dart
+@@ -3,6 +3,7 @@ import 'package:intl/intl.dart' show DateFormat;
+ import 'dart:convert';
+ import 'dart:math' as math;
+ import 'package:flutter/gestures.dart' show DragStartBehavior;
++import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+ import 'package:flutter/material.dart';
+ import 'package:shared_preferences/shared_preferences.dart';
+ import 'package:flutter/services.dart';
+@@ -177,6 +178,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+   // Shakes the unpicked mode field each time settling is refused for it.
+   late final AnimationController _payShake = AnimationController(
+       vsync: this, duration: const Duration(milliseconds: 400));
++  // Add-to-cart feedback: an item added just after a tap on the item list
++  // flies from that tap into the cart (the FAB, Menu View's Checkout, or the
++  // side panel — whichever carries [_cartTargetKey]), which then pops.
++  (Offset, DateTime)? _lastItemTap;
++  final _cartTargetKey = GlobalKey();
++  late final AnimationController _cartBump = AnimationController(
++      vsync: this, duration: const Duration(milliseconds: 220));
++  late final Animation<double> _cartBumpScale = TweenSequence([
++    TweenSequenceItem(
++        tween: Tween(begin: 1.0, end: 1.15)
++            .chain(CurveTween(curve: Curves.easeOut)),
++        weight: 40),
++    TweenSequenceItem(
++        tween: Tween(begin: 1.15, end: 1.0)
++            .chain(CurveTween(curve: Curves.easeIn)),
++        weight: 60),
++  ]).animate(_cartBump);
++  final List<(OverlayEntry, AnimationController)> _flights = [];
++  // Set while a held order fills the cart — that is not an "add".
++  bool _quietCart = false;
+   // The loaded draft's order no — shown in the app bar.
+   int? _orderNo;
+   // Billing tab only: the free table a NEW order is parked on (null = open
+@@ -499,6 +520,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+     HardwareKeyboard.instance.removeHandler(_globalKeyHandler);
+     _searchAnimCtrl.dispose();
+     _payShake.dispose();
++    _cartBump.dispose();
++    for (final (entry, ctrl) in _flights) {
++      entry.remove();
++      ctrl.dispose();
++    }
+     _header.dispose();
+     _searchFocus.dispose();
+     _searchController.dispose();
+@@ -627,7 +653,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+               : null) ??
+           Bill.fromJson(await getBill(widget.activeBillId!));
+       final allItems = itemsAsync.value!;
++      _quietCart = true;
+       ref.read(cartProvider.notifier).loadFromBill(bill, allItems);
++      _quietCart = false;
+       // A held order's dishes are what the kitchen has been sent (every Hold
+       // sends a KOT). A quotation was never sent anywhere.
+       if (widget.quotation == null) {
+@@ -4756,6 +4784,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+     // Editing a printed order un-prints it on the server too (printed_at is
+     // cleared), so it may be printed for payment-later again.
+     ref.listen(cartProvider, (_, __) => _billPrinted = false);
++    ref.listen(cartProvider, _onCartChanged);
+     final businessName = ref.watch(businessNameProvider);
+     final userName = ref.watch(userNameProvider);
+     // The app bar's title flips to the order label once the cart has items.
+@@ -5433,7 +5462,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+                   ),
+                   const SizedBox(width: AppSpacing.space8),
+                   Expanded(
+-                    child: FloatingActionButton.extended(
++                    child: ScaleTransition(
++                      key: _cartTargetKey,
++                      scale: _cartBumpScale,
++                      child: FloatingActionButton.extended(
+                       heroTag: 'cartFab',
+                       onPressed: _openCartSheet,
+                       backgroundColor: AppColors.primary,
+@@ -5448,6 +5480,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+                             fontWeight: FontWeight.w600, fontSize: 14),
+                       ),
+                     ),
++                    ),
+                   ),
+                 ],
+               ),
+@@ -5524,14 +5557,110 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+   // Items panel
+   // ---------------------------------------------------------------------------
+ 
+-  Widget _buildItemsPanel() {
+-    // Menu View has its own search row, so the app bar stays put over it.
+-    if (_menuLayout) return _MenuViewPanel(host: this);
+-    // The list's scrolls carry and settle the app bar's fold.
+-    return NotificationListener<ScrollNotification>(
+-      onNotification: _header.onScroll,
+-      child: _buildItemList(),
++  Widget _buildItemsPanel() => Listener(
++        // Where an add came from: see _onCartChanged.
++        onPointerDown: (e) => _lastItemTap = (e.position, DateTime.now()),
++        // Menu View has its own search row, so the app bar stays put over it.
++        child: _menuLayout
++            ? _MenuViewPanel(host: this)
++            // The list's scrolls carry and settle the app bar's fold.
++            : NotificationListener<ScrollNotification>(
++                onNotification: _header.onScroll,
++                child: _buildItemList(),
++              ),
++      );
++
++  static double _cartQty(List<CartEntry> c) =>
++      c.fold(0.0, (s, e) => s + e.quantity);
++
++  /// Every add path (tap, swipe, stepper, size picker, quick add, scan) ends
++  /// in the cart, so the feedback hangs off the cart itself, not each path.
++  void _onCartChanged(List<CartEntry>? prev, List<CartEntry> next) {
++    // Phones only: on Windows and wide screens the bill sits beside the
++    // items, where the new line is already in plain sight.
++    if (defaultTargetPlatform == TargetPlatform.windows ||
++        MediaQuery.sizeOf(context).width >= 720) {
++      return;
++    }
++    if (_quietCart || _cartQty(next) <= _cartQty(prev ?? const []) + 1e-9) {
++      return;
++    }
++    final tap = _lastItemTap;
++    _lastItemTap = null; // one flight per tap
++    final from = tap != null &&
++            DateTime.now().difference(tap.$2) < const Duration(milliseconds: 700)
++        ? tap.$1
++        : null;
++    // After the frame: the first add is what makes the cart button appear.
++    WidgetsBinding.instance.addPostFrameCallback((_) {
++      if (mounted) _flyToCart(from);
++    });
++  }
++
++  /// The added item "drops" into the cart: a dot is tossed from [from] (the
++  /// tap) to the cart, which pops as it lands. Quick on purpose — 380 ms. No
++  /// tap to fly from (a scan, the quick-add box) or reduced motion: just the
++  /// pop.
++  void _flyToCart(Offset? from) {
++    final box = _cartTargetKey.currentContext?.findRenderObject() as RenderBox?;
++    if (box == null || !box.attached) return;
++    final overlay = Overlay.maybeOf(context, rootOverlay: true);
++    final overlayBox = overlay?.context.findRenderObject() as RenderBox?;
++    if (from == null ||
++        overlay == null ||
++        overlayBox == null ||
++        MediaQuery.disableAnimationsOf(context)) {
++      _cartBump.forward(from: 0);
++      return;
++    }
++    final start = overlayBox.globalToLocal(from);
++    // The middle of a button; near the top of the side panel.
++    final end = overlayBox.globalToLocal(box.localToGlobal(
++        Offset(box.size.width / 2, math.min(box.size.height / 2, 28))));
++    // An arc: the control point sits above both ends, so the dot is tossed up
++    // and drops in.
++    final control =
++        Offset((start.dx + end.dx) / 2, math.min(start.dy, end.dy) - 80);
++    final ctrl = AnimationController(
++        vsync: this, duration: const Duration(milliseconds: 380));
++    final t = CurvedAnimation(parent: ctrl, curve: Curves.easeInCubic);
++    final entry = OverlayEntry(
++      builder: (_) => AnimatedBuilder(
++        animation: t,
++        builder: (_, __) {
++          final v = t.value;
++          final p = Offset.lerp(Offset.lerp(start, control, v)!,
++              Offset.lerp(control, end, v)!, v)!;
++          final size = 26 * (1 - 0.55 * v);
++          return Positioned(
++            left: p.dx - size / 2,
++            top: p.dy - size / 2,
++            child: IgnorePointer(
++              child: Container(
++                width: size,
++                height: size,
++                decoration: BoxDecoration(
++                  color: AppColors.primary,
++                  shape: BoxShape.circle,
++                  boxShadow: AppShadow.small,
++                ),
++                child: Icon(Icons.add, size: size * 0.65, color: Colors.white),
++              ),
++            ),
++          );
++        },
++      ),
+     );
++    final flight = (entry, ctrl);
++    _flights.add(flight);
++    overlay.insert(entry);
++    // Not reached if the screen closes mid-flight: dispose() cleans up then.
++    ctrl.forward().whenComplete(() {
++      entry.remove();
++      ctrl.dispose();
++      _flights.remove(flight);
++      if (mounted) _cartBump.forward(from: 0);
++    });
+   }
+ 
+   /// "Retry" on the offline item list.
+@@ -6241,7 +6370,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
+                         // cart badge). Hidden on an empty cart: the
+                         // placeholder below already says so.
+                         if (cart.isNotEmpty) ...[
+-                            Container(
++                          Container(
+                               padding: const EdgeInsets.symmetric(
+                                   horizontal: 8, vertical: 2),
+                               decoration: BoxDecoration(
+diff --git a/frontend/lib/screens/home_menu_view.dart b/frontend/lib/screens/home_menu_view.dart
+index 2a65938472..77b847c12a 100644
+--- a/frontend/lib/screens/home_menu_view.dart
++++ b/frontend/lib/screens/home_menu_view.dart
+@@ -252,9 +252,14 @@ class _MenuViewPanelState extends ConsumerState<_MenuViewPanel> {
+               ],
+             ),
+           ),
+-          FilledButton(
+-            onPressed: count == 0 ? null : _host._openCartSheet,
+-            child: Text(l10n.menuViewCheckout),
++          // Where an added item lands (see _HomeScreenState._flyToCart).
++          ScaleTransition(
++            key: _host._cartTargetKey,
++            scale: _host._cartBumpScale,
++            child: FilledButton(
++              onPressed: count == 0 ? null : _host._openCartSheet,
++              child: Text(l10n.menuViewCheckout),
++            ),
+           ),
+         ]),
+       ),

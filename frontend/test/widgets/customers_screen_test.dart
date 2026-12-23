@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Vittam/l10n/app_localizations.dart';
 import 'package:Vittam/models/models.dart';
+import 'package:Vittam/screens/customer_statement_screen.dart';
 import 'package:Vittam/screens/customers_screen.dart';
 import 'package:Vittam/theme/app_theme.dart';
 import 'package:Vittam/widgets/skeletons.dart';
@@ -258,5 +259,24 @@ void main() {
     expect(api.requests.last.containsKey('min_visits'), isFalse);
     expect(find.text('2 of 2 customers'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("a customer's page opens their statement", (tester) async {
+    await tester.pumpWidget(_app(CustomerBillsScreen(
+      customer: Customer.fromJson(_customerJson),
+      loadBills: (_, {offset = 0, limit = 20}) async =>
+          {'items': <Map<String, dynamic>>[], 'total': 0},
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Statement'));
+    // The statement loads from the server (left pending here) — so pump,
+    // not pumpAndSettle, which would wait on its spinner.
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final screen = tester
+        .widget<CustomerStatementScreen>(find.byType(CustomerStatementScreen));
+    expect(screen.phone, '9876543210');
+    expect(screen.name, 'Asha');
   });
 }

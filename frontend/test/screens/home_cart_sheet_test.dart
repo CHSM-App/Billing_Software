@@ -15,8 +15,8 @@ void main() {
   // Opens HomeScreen on a draft of [lines] items, which opens the cart sheet
   // on a phone-sized screen with a [navInset] system bar at the bottom.
   Future<void> openSheet(WidgetTester tester, int lines,
-      {double navInset = 0}) async {
-    tester.view.physicalSize = const Size(390, 760);
+      {double navInset = 0, double height = 760}) async {
+    tester.view.physicalSize = Size(390, height);
     tester.view.devicePixelRatio = 1;
     tester.view.padding = FakeViewPadding(bottom: navInset);
     addTearDown(tester.view.reset);
@@ -90,8 +90,10 @@ void main() {
     expect(buttonOpacity(tester), 0);
   });
 
+  // A common 844px-tall phone: with the customer fields open and the quick-add
+  // row in the footer, even two lines overflow a 760px screen by ~125px.
   testWidgets('short order: no Scroll down button', (tester) async {
-    await openSheet(tester, 2);
+    await openSheet(tester, 2, height: 844);
     expect(buttonOpacity(tester), 0);
   });
 

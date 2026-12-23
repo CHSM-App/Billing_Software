@@ -128,6 +128,19 @@ describe('offer settings and lookup', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ offers: [] });
   });
+  test("offers are looked up for this shop only, by the customer's phone", async () => {
+    mockRequest.reset();
+    mockRequest.recordset = [{ id: 'o1', kind: 'voucher', type: 'flat', value: 50 }];
+    const res = await request(app).get('/api/offers?phone=9876543210').set(authHeader({ role: 'cashier' }));
+    expect(res.body.offers).toEqual([expect.objectContaining({ id: 'o1', value: 50 })]);
+    expect(mockRequest.query.mock.calls[0][0]).toMatch(/o\.business_id = @b/);
+  });
+  test('a lookup failure is a 500, not an empty list', async () => {
+    mockRequest.reset();
+    mockRequest.query.mockRejectedValueOnce(new Error('db down'));
+    const res = await request(app).get('/api/offers?phone=9876543210').set(authHeader({ role: 'cashier' }));
+    expect(res.status).toBe(500);
+  });
 });
 
 describe('audience', () => {

@@ -1361,7 +1361,9 @@ router.get('/', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'to must be a valid date in YYYY-MM-DD format' });
     }
 
-    let where = 'b.business_id = @business_id';
+    // History lists issued bills: an open draft is not a bill yet and lives in
+    // Open Orders. A draft voided before settling stays — owners check those.
+    let where = "b.business_id = @business_id AND b.status <> 'draft'";
     // A bill's date is when it was finalized; a draft (or a draft voided
     // before settling) has only its order time.
     const billDate = 'COALESCE(b.finalized_at, b.created_at)';
@@ -2038,6 +2040,73 @@ router.put('/:id/mark-printed', requireAuth, async (req, res) => {
   } catch (err) {
     logger.error({ err }, 'Mark bill printed error');
     return res.status(500).json({ error: 'Failed to mark bill printed' });
+  }
+});
+
+// PUT /api/bills/:id/table — seat an open order (counter/parcel draft) at a
+// table, or move it from one table to another. Only onto a table with no open
+// bill: two drafts on one table would leave one unreachable. The new table
+// takes the draft's state (billed once printed), the old one is freed. One
+// statement in a transaction, so a second device seating another order on the
+// same table waits on the lock and then sees it taken.
+router.put('/:id/table', requireAuth, async (req, res) => {
+  const { table_id } = req.body || {};
+  if (typeof table_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(table_id)) {
+    return res.status(400).json({ error: 'table_id must be a valid UUID' });
+  }
+  try {
+    await poolConnect;
+    const transaction = pool.transaction();
+    await transaction.begin();
+    let row;
+    try {
+      const result = await transaction.request()
+        .input('id', sql.UniqueIdentifier, req.params.id)
+        .input('table_id', sql.UniqueIdentifier, table_id)
+        .input('business_id', sql.UniqueIdentifier, req.user.business_id)
+        .query(`
+          SET NOCOUNT ON;
+          DECLARE @found BIT = 0, @old UNIQUEIDENTIFIER, @printed DATETIME2;
+          SELECT @found = 1, @old = table_id, @printed = printed_at
+          FROM bills WITH (UPDLOCK, ROWLOCK)
+          WHERE id = @id AND business_id = @business_id AND status = 'draft';
+          IF @found = 0 BEGIN SELECT 'not_found' AS err; RETURN; END
+          IF NOT EXISTS (SELECT 1 FROM tables WITH (UPDLOCK, ROWLOCK)
+                         WHERE id = @table_id AND business_id = @business_id)
+            BEGIN SELECT 'no_table' AS err; RETURN; END
+          IF EXISTS (SELECT 1 FROM bills
+                     WHERE table_id = @table_id AND business_id = @business_id
+                       AND status NOT IN ('voided', 'finalized') AND id <> @id)
+            BEGIN SELECT 'table_busy' AS err; RETURN; END
+          UPDATE bills SET table_id = @table_id
+          WHERE id = @id AND business_id = @business_id;
+          UPDATE tables SET status = CASE WHEN @printed IS NULL THEN 'occupied' ELSE 'billed' END
+          WHERE id = @table_id AND business_id = @business_id;
+          IF @old IS NOT NULL AND @old <> @table_id
+            UPDATE tables SET status = 'empty'
+            WHERE id = @old AND business_id = @business_id
+              AND NOT EXISTS (SELECT 1 FROM bills
+                              WHERE table_id = @old AND business_id = @business_id
+                                AND status NOT IN ('voided', 'finalized'));
+          SELECT NULL AS err;
+        `);
+      row = result.recordset[0] || {};
+      await transaction.commit();
+    } catch (err) {
+      try { await transaction.rollback(); } catch (_) {}
+      throw err;
+    }
+    if (row.err === 'not_found') return res.status(404).json({ error: 'Draft bill not found' });
+    if (row.err === 'no_table') return res.status(404).json({ error: 'Table not found' });
+    if (row.err === 'table_busy') return res.status(409).json({ error: 'That table already has an open order' });
+    // Both lists change: the order leaves Open Orders' counter list (or its
+    // old table) and lands on the table.
+    broadcast(req.user.business_id, { type: 'tables' });
+    broadcast(req.user.business_id, { type: 'drafts' });
+    return res.json(await fetchBill(req.params.id, req.user.business_id));
+  } catch (err) {
+    logger.error({ err }, 'Move bill to table error');
+    return res.status(500).json({ error: 'Failed to move order to table' });
   }
 });
 

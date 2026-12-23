@@ -292,6 +292,11 @@ class AppLocalizationsMr extends AppLocalizations {
   String get openOrdersOpenBill => 'बिल उघडा';
 
   @override
+  String openOrdersMovedToTable(String number) {
+    return 'टेबल $number वर हलवले';
+  }
+
+  @override
   String get customersTitle => 'ग्राहक';
 
   @override
@@ -1476,7 +1481,10 @@ class AppLocalizationsMr extends AppLocalizations {
   String get billingSelectPaymentMode => 'निवडा';
 
   @override
-  String get billingOpenOrder => 'ओपन ऑर्डर';
+  String get billingOpenOrder => 'पार्सल';
+
+  @override
+  String get billingAddItems => 'आणखी आयटम जोडा';
 
   @override
   String get billingAlreadyPrinted =>
@@ -2780,6 +2788,12 @@ class AppLocalizationsMr extends AppLocalizations {
 
   @override
   String get historyStatusDraft => 'ड्राफ्ट';
+
+  @override
+  String get historyStatusOrderCancelled => 'ऑर्डर रद्द';
+
+  @override
+  String get historyCancelledOrder => 'रद्द केलेली ऑर्डर';
 
   @override
   String historyItemCount(int count) {

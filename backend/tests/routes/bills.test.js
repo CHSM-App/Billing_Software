@@ -123,6 +123,8 @@ describe('GET /api/bills', () => {
       .set(authHeader());
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body)).toBe(true);
+    // History is issued bills: an open draft lives in Open Orders.
+    expect(mockRequest.query.mock.calls[0][0]).toMatch(/b\.status <> 'draft'/);
   });
 
   test('returns empty array when no bills', async () => {
